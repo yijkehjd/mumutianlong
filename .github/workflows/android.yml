@@ -22,7 +22,12 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug 2>&1 | tee build.log
+      - name: Report build errors as annotations
+        if: failure()
+        run: |
+          grep -E '^e: |^w: |FAILED|FAILURE:|What went wrong|Execution failed|error:' build.log \
+            | head -40 | while IFS= read -r line; do echo "::error::$line"; done
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
