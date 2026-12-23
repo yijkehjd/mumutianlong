@@ -2,6 +2,8 @@ package com.mumutianlong.assistant
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -15,20 +17,25 @@ object RootCommand {
 
     data class Result(val exit: Int, val output: String)
 
+    /** stdout must be drained in parallel, otherwise a full pipe blocks the child process. */
+    private val readerPool = Executors.newCachedThreadPool()
+
     fun exec(command: String, timeoutMs: Long = 10000L): Result {
         val process = try {
             ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
         } catch (e: Exception) {
             throw CmdException("无法启动 su：${e.message}（确认已 root 并给本应用授权）")
         }
+        val future = readerPool.submit(Callable {
+            process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        })
         return try {
             if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly()
+                future.cancel(true)
                 throw CmdException("命令超时 ${timeoutMs}ms：$command")
             }
-            val out = try {
-                process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
-            } catch (_: Exception) { "" }
+            val out = try { future.get(3000L, TimeUnit.MILLISECONDS).trim() } catch (_: Exception) { "" }
             Result(process.exitValue(), out)
         } catch (e: CmdException) {
             throw e
@@ -61,12 +68,14 @@ object RootCommand {
         } catch (e: Exception) {
             throw CmdException("无法启动 screencap：${e.message}")
         }
+        val future = readerPool.submit(Callable { process.inputStream.use { it.readBytes() } })
         val raw = try {
             if (!process.waitFor(15000L, TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly()
-                throw CmdException("screencap 超时")
+                future.cancel(true)
+                throw CmdException("screencap 超时（可能被 root 授权弹窗阻塞）")
             }
-            process.inputStream.use { it.readBytes() }
+            future.get(5000L, TimeUnit.MILLISECONDS)
         } catch (e: CmdException) {
             throw e
         } catch (e: Exception) {

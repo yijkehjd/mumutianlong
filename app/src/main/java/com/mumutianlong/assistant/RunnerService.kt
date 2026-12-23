@@ -80,6 +80,7 @@ class RunnerService : Service() {
         var stall = 0
         var lastClickAt = 0L
         var lastAiAt = 0L
+        var lastDoneAt = 0L
         var lastTap = ""
         val done = HashMap<String, Int>()
         try {
@@ -124,7 +125,10 @@ class RunnerService : Service() {
                     } else {
                         Engine.log("节流中，暂不点击：${decision.label}")
                     }
-                    if (decision.completed && task != null) {
+                    if (decision.completed && task != null &&
+                        SystemClock.elapsedRealtime() - lastDoneAt >= 6000L
+                    ) {
+                        lastDoneAt = SystemClock.elapsedRealtime()
                         val n = (done[task.name] ?: 0) + 1
                         done[task.name] = n
                         Engine.log("任务「${task.name}」判定完成 $n/${task.limit}（依据：${decision.reason}）")
@@ -134,7 +138,10 @@ class RunnerService : Service() {
                         }
                     }
                 } else {
-                    if (decision != null && decision.completed && task != null) {
+                    if (decision != null && decision.completed && task != null &&
+                        SystemClock.elapsedRealtime() - lastDoneAt >= 6000L
+                    ) {
+                        lastDoneAt = SystemClock.elapsedRealtime()
                         val n = (done[task.name] ?: 0) + 1
                         done[task.name] = n
                         Engine.log("任务「${task.name}」判定完成 $n/${task.limit}（无可点按钮）")
@@ -193,7 +200,7 @@ class RunnerService : Service() {
             Engine.running = false
             if (Engine.status.startsWith("运行")) Engine.status = "已停止"
             Engine.log("=== 引擎已停止 ===")
-            stopForeground(true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
