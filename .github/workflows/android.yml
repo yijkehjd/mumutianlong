@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,3 +29,22 @@ jobs:
           name: mumutianlong-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Keep only the latest APK artifact
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const currentRunId = Number(process.env.GITHUB_RUN_ID);
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { owner: context.repo.owner, repo: context.repo.repo, per_page: 100 }
+            );
+            for (const artifact of artifacts) {
+              if (artifact.expired || artifact.workflow_run?.id === currentRunId) continue;
+              await github.rest.actions.deleteArtifact({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                artifact_id: artifact.id
+              });
+              core.info(`Deleted old artifact: ${artifact.name} (#${artifact.id})`);
+            }
