@@ -2,8 +2,9 @@ package com.mumutianlong.assistant
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityService.ScreenshotResult
+import android.accessibilityservice.GestureDescription
 import android.graphics.Bitmap
-import android.graphics.ColorSpace
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
@@ -12,46 +13,33 @@ import android.os.SystemClock
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.accessibilityservice.GestureDescription
-import android.graphics.Path
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Version 1 OCR-assisted task entry automation.
- * Only interacts with visible text targets that OCR positively identifies.
- * Unknown dialogs and combat controls are deliberately not guessed.
- */
 class GameAccessibilityService : AccessibilityService() {
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val recognizer by lazy {
-        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
-    }
-    private val captureBusy = AtomicBoolean(false)
+    private val handler = Handler(Looper.getMainLooper())
+    private val recognizer by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
+    private val ai by lazy { AiVisionClient(this) }
+    private val busy = AtomicBoolean(false)
+    private var scheduled = false
     private var lastActionAt = 0L
-    private var lastActionLabel = ""
-    private var lastFrameSignature = ""
-    private var stableFrames = 0
-    private var scanScheduled = false
+    private var lastAction = ""
+    private var completionCandidate = ""
+    private var completionFrames = 0
 
     private val taskKeywords = linkedMapOf(
-        "每日任务" to listOf("每日任务"),
-        "夺宝马贼" to listOf("夺宝马贼", "马贼"),
-        "燕子坞" to listOf("燕子坞"),
-        "四绝庄" to listOf("四绝庄"),
-        "老三环" to listOf("老三环"),
-        "珍珑棋局" to listOf("珍珑棋局"),
-        "科举考试" to listOf("科举考试", "科举"),
-        "帮会任务" to listOf("帮会任务"),
-        "英雄试炼" to listOf("英雄试炼"),
-        "江湖历练" to listOf("江湖历练"),
-        "武林悬赏令" to listOf("武林悬赏令"),
-        "缥缈峰" to listOf("缥缈峰"),
+        "每日任务" to listOf("每日任务"), "帮会任务" to listOf("帮会任务"),
+        "夺宝马贼" to listOf("夺宝马贼", "马贼"), "珍珑棋局" to listOf("珍珑棋局"),
+        "燕子坞" to listOf("燕子坞"), "四绝庄" to listOf("四绝庄"),
+        "老三环" to listOf("老三环"), "科举考试" to listOf("科举考试", "科举"),
+        "英雄试炼" to listOf("英雄试炼"), "江湖历练" to listOf("江湖历练"),
+        "武林悬赏令" to listOf("武林悬赏令"), "缥缈峰" to listOf("缥缈峰"),
         "英雄四绝庄" to listOf("英雄四绝庄")
     )
+    private val completionWords = listOf("副本完成", "通关成功", "挑战成功", "恭喜通关", "副本结算", "完成副本")
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -59,205 +47,184 @@ class GameAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
-        val prefs = getSharedPreferences("assistant_state", MODE_PRIVATE)
-        if (!prefs.getBoolean("running", false)) return
-        if (event.packageName == packageName) return
-        if (Build.VERSION.SDK_INT >= 30) scheduleScan(900L)
-        else scanAccessibilityTree()
+        if (event == null || event.packageName == packageName) return
+        if (!prefsRunning()) return
+        if (Build.VERSION.SDK_INT >= 30) schedule(700) else inspectNodes()
     }
 
-    private fun scheduleScan(delay: Long) {
-        if (scanScheduled) return
-        scanScheduled = true
-        mainHandler.postDelayed({
-            scanScheduled = false
-            if (getSharedPreferences("assistant_state", MODE_PRIVATE).getBoolean("running", false)) {
-                captureAndRecognize()
-            }
+    private fun prefs() = getSharedPreferences("assistant_state", MODE_PRIVATE)
+    private fun prefsRunning() = prefs().getBoolean("running", false)
+
+    private fun schedule(delay: Long) {
+        if (scheduled) return
+        scheduled = true
+        handler.postDelayed({
+            scheduled = false
+            if (prefsRunning()) capture()
         }, delay)
     }
 
-    private fun captureAndRecognize() {
-        if (Build.VERSION.SDK_INT < 30 || !captureBusy.compareAndSet(false, true)) return
+    private fun capture() {
+        if (Build.VERSION.SDK_INT < 30 || !busy.compareAndSet(false, true)) return
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                override fun onSuccess(screenshot: ScreenshotResult) {
+                override fun onSuccess(s: ScreenshotResult) {
+                    var bitmap: Bitmap? = null
                     try {
-                        val hardware = screenshot.hardwareBuffer
-                        val wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
-                        val bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                        val wrapped = Bitmap.wrapHardwareBuffer(s.hardwareBuffer, s.colorSpace)
+                        bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
                         wrapped?.recycle()
-                        hardware.close()
+                        s.hardwareBuffer.close()
                         if (bitmap == null) {
-                            captureBusy.set(false)
-                            publish("截图不可用，改用无障碍文字识别")
-                            scanAccessibilityTree()
-                            return
+                            busy.set(false); inspectNodes(); schedule(2500); return
                         }
-                        recognizer.process(InputImage.fromBitmap(bitmap, 0))
-                            .addOnSuccessListener { result -> analyzeText(result, bitmap.width, bitmap.height) }
-                            .addOnFailureListener { publish("OCR识别失败：${it.localizedMessage ?: "未知错误"}") }
-                            .addOnCompleteListener {
-                                bitmap.recycle()
-                                captureBusy.set(false)
-                                scheduleScan(2200L)
+                        val frame = bitmap
+                        if (prefs().getBoolean("ai_enabled", false) && AiKeyStore(this@GameAccessibilityService).read().isNotBlank()) {
+                            ai.analyze(frame) { result ->
+                                runOnUiThread {
+                                    result.onSuccess { handleAi(it, frame.width, frame.height) }
+                                    result.onFailure { publish("AI分析失败，回退本地OCR：${it.message}") ; runLocalOcr(frame) }
+                                    frame.recycle()
+                                    busy.set(false)
+                                    schedule(3500)
+                                }
                             }
+                        } else {
+                            runLocalOcr(frame) { frame.recycle(); busy.set(false); schedule(2200) }
+                        }
                     } catch (e: Exception) {
-                        captureBusy.set(false)
-                        publish("截图处理异常：${e.localizedMessage ?: "未知错误"}")
+                        bitmap?.recycle(); busy.set(false)
+                        publish("截图处理失败：${e.message}")
                     }
                 }
-
                 override fun onFailure(errorCode: Int) {
-                    captureBusy.set(false)
-                    publish("系统截图失败（代码 $errorCode），尝试读取无障碍文字")
-                    scanAccessibilityTree()
-                    scheduleScan(3500L)
+                    busy.set(false); publish("系统截图失败($errorCode)，尝试无障碍文字")
+                    inspectNodes(); schedule(3500)
                 }
             })
         } catch (e: Exception) {
-            captureBusy.set(false)
-            publish("无法启动屏幕识别：${e.localizedMessage ?: "API不支持"}")
+            busy.set(false); publish("截图接口异常：${e.message}")
         }
     }
 
-    private data class OcrLine(val text: String, val box: Rect)
+    private fun runOnUiThread(block: () -> Unit) = handler.post(block)
 
-    private fun analyzeText(result: Text, imageWidth: Int, imageHeight: Int) {
-        if (!getSharedPreferences("assistant_state", MODE_PRIVATE).getBoolean("running", false)) return
-        val lines = result.textBlocks.flatMap { block ->
-            block.lines.mapNotNull { line ->
-                val box = line.boundingBox
-                if (box == null || line.text.isBlank()) null else OcrLine(line.text.trim(), Rect(box))
-            }
-        }
-        if (lines.isEmpty()) {
-            publish("屏幕识别中：未发现可读文字")
-            return
-        }
-        val signature = lines.joinToString("|") { it.text }
-        if (signature == lastFrameSignature) stableFrames++ else {
-            lastFrameSignature = signature
-            stableFrames = 0
-        }
-        if (SystemClock.elapsedRealtime() - lastActionAt < 2200L) return
-
-        val prefs = getSharedPreferences("assistant_state", MODE_PRIVATE)
-        val selected = taskKeywords.entries.firstOrNull { (task, aliases) ->
-            prefs.getBoolean("task_$task", true) &&
-                lines.any { line -> aliases.any { line.text.contains(it) } }
-        }
-        if (selected == null) {
-            publish("屏幕识别正常：等待已勾选任务出现")
-            return
-        }
-
-        val titleLine = lines.firstOrNull { line ->
-            selected.value.any { line.text.contains(it) }
-        } ?: return
-
-        // Prefer a visible “参加” button on the same activity-card row.
-        val participate = lines.filter { it.text.contains("参加") || it.text.contains("前往") }
-            .minByOrNull { line ->
-                val dy = kotlin.math.abs(line.box.centerY() - titleLine.box.centerY())
-                val dxPenalty = if (line.box.centerX() > titleLine.box.centerX()) 0 else imageWidth
-                dy * 3 + dxPenalty
-            }?.takeIf {
-                kotlin.math.abs(it.box.centerY() - titleLine.box.centerY()) < imageHeight * 0.13
-            }
-
-        val target = participate?.box ?: titleLine.box
-        val label = if (participate != null) "${selected.key} · ${participate.text}" else selected.key
-        if (label == lastActionLabel && SystemClock.elapsedRealtime() - lastActionAt < 15000L) return
-
-        val metrics = resources.displayMetrics
-        val x = target.centerX().toFloat() * metrics.widthPixels / imageWidth
-        val y = target.centerY().toFloat() * metrics.heightPixels / imageHeight
-        dispatchTap(x, y, label)
+    private fun runLocalOcr(bitmap: Bitmap, done: (() -> Unit)? = null) {
+        recognizer.process(InputImage.fromBitmap(bitmap, 0))
+            .addOnSuccessListener { analyzeOcr(it, bitmap.width, bitmap.height) }
+            .addOnFailureListener { publish("本地OCR失败：${it.message}") }
+            .addOnCompleteListener { done?.invoke() }
     }
 
-    private fun dispatchTap(x: Float, y: Float, label: String) {
-        if (Build.VERSION.SDK_INT < 24) return
-        val path = Path().apply { moveTo(x, y) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 90))
-            .build()
-        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+    private fun analyzeOcr(result: Text, width: Int, height: Int) {
+        val lines = result.textBlocks.flatMap { it.lines }
+        val all = lines.joinToString(" ") { it.text }
+        val completion = completionWords.firstOrNull { all.contains(it) }
+        if (completion != null) {
+            recordCompletion(completion, "本地OCR")
+            return
+        }
+        val chosen = taskKeywords.entries.firstOrNull { (name, aliases) ->
+            prefs().getBoolean("task_$name", true) && lines.any { line -> aliases.any { line.text.contains(it) } }
+        } ?: run { publish("本地OCR：未发现待执行任务"); return }
+        val title = lines.firstOrNull { l -> chosen.value.any { l.text.contains(it) } } ?: return
+        val button = lines.filter { it.text.contains("参加") || it.text.contains("前往") }
+            .minByOrNull { kotlin.math.abs(it.boundingBox?.centerY() ?: Int.MAX_VALUE - (title.boundingBox?.centerY() ?: 0)) }
+            ?.takeIf { kotlin.math.abs((it.boundingBox?.centerY() ?: 0) - (title.boundingBox?.centerY() ?: 0)) < height * .14 }
+        val rect = button?.boundingBox ?: title.boundingBox ?: return
+        tap(rect.centerX().toFloat() * resources.displayMetrics.widthPixels / width,
+            rect.centerY().toFloat() * resources.displayMetrics.heightPixels / height, chosen.key)
+    }
+
+    private fun handleAi(result: AiVisionResult, width: Int, height: Int) {
+        publish("AI：${result.scene} / ${result.task} / ${result.completion}，置信度 ${"%.2f".format(result.confidence)}")
+        if (result.completion == "completed" && result.confidence >= .85) {
+            recordCompletion(result.reason.ifBlank { "AI确认副本完成" }, "AI")
+            return
+        }
+        if (result.completion == "failed" && result.confidence >= .9) {
+            publish("AI识别到可能失败：${result.reason}；暂停自动点击")
+            prefs().edit().putBoolean("running", false).apply()
+            return
+        }
+        val box = result.target ?: return
+        if (result.confidence < .88 || result.completion != "playing" && result.scene == "未知") return
+        val x = ((box[0] + box[2]) / 2.0 * width).toFloat() * resources.displayMetrics.widthPixels / width
+        val y = ((box[1] + box[3]) / 2.0 * height).toFloat() * resources.displayMetrics.heightPixels / height
+        tap(x, y, "AI目标：${result.task.ifBlank { result.scene }}")
+    }
+
+    private fun recordCompletion(evidence: String, source: String) {
+        if (evidence == completionCandidate) completionFrames++ else {
+            completionCandidate = evidence
+            completionFrames = 1
+        }
+        if (completionFrames >= 2) {
+            prefs().edit().putString("last_completion", evidence).putLong("last_completion_at", System.currentTimeMillis()).apply()
+            publish("已检测到副本完成（$source）：$evidence。请确认领奖界面")
+        } else publish("疑似副本完成，等待下一帧确认")
+    }
+
+    private fun tap(x: Float, y: Float, label: String) {
+        if (SystemClock.elapsedRealtime() - lastActionAt < 2800 || label == lastAction && SystemClock.elapsedRealtime() - lastActionAt < 12000) return
+        val p = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 90)).build()
+        if (!dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
-                lastActionAt = SystemClock.elapsedRealtime()
-                lastActionLabel = label
-                publish("已点击：$label（等待界面变化）")
+                lastActionAt = SystemClock.elapsedRealtime(); lastAction = label; publish("已点击：$label，等待画面变化")
             }
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-                publish("点击被系统取消：$label")
-            }
-        }, null)
-        if (!accepted) publish("系统未接受点击：$label")
+            override fun onCancelled(gestureDescription: GestureDescription?) { publish("点击取消：$label") }
+        }, null)) publish("系统未接受点击：$label")
     }
 
-    private fun scanAccessibilityTree() {
+    private fun inspectNodes() {
         val root = rootInActiveWindow ?: return
-        val prefs = getSharedPreferences("assistant_state", MODE_PRIVATE)
-        val task = taskKeywords.entries.firstOrNull { (name, aliases) ->
-            prefs.getBoolean("task_$name", true) && aliases.any { containsText(root, it) }
-        } ?: return
-        val node = task.value.asSequence().mapNotNull { findClickable(root, it) }.firstOrNull()
-        if (node != null && SystemClock.elapsedRealtime() - lastActionAt > 2500L) {
-            val rect = Rect()
-            node.getBoundsInScreen(rect)
-            dispatchTap(rect.exactCenterX(), rect.exactCenterY(), task.key)
+        try {
+            val text = collectText(root)
+            val completed = completionWords.firstOrNull { text.contains(it) }
+            if (completed != null) { recordCompletion(completed, "无障碍文字"); return }
+            val entry = taskKeywords.entries.firstOrNull { (name, aliases) ->
+                prefs().getBoolean("task_$name", true) && aliases.any { text.contains(it) }
+            } ?: return
+            val node = entry.value.asSequence().mapNotNull { findClickable(root, it) }.firstOrNull() ?: return
+            val r = Rect(); node.getBoundsInScreen(r)
+            tap(r.exactCenterX(), r.exactCenterY(), entry.key)
             node.recycle()
-        }
-        root.recycle()
+        } finally { root.recycle() }
     }
 
-    private fun containsText(node: AccessibilityNodeInfo, keyword: String): Boolean {
-        if (!node.isVisibleToUser) return false
-        if ((node.text?.toString().orEmpty() + node.contentDescription?.toString().orEmpty()).contains(keyword)) return true
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            val found = containsText(child, keyword)
-            child.recycle()
-            if (found) return true
-        }
-        return false
+    private fun collectText(node: AccessibilityNodeInfo): String {
+        val own = node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()
+        val children = (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { child ->
+            val value = collectText(child); child.recycle(); value
+        } }
+        return (listOf(own) + children).joinToString(" ")
     }
 
     private fun findClickable(node: AccessibilityNodeInfo, keyword: String): AccessibilityNodeInfo? {
         if (!node.isVisibleToUser) return null
-        val text = node.text?.toString().orEmpty() + node.contentDescription?.toString().orEmpty()
-        if (text.contains(keyword)) {
-            var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
-            repeat(6) {
-                if (current == null) return@repeat
-                if (current!!.isClickable && current!!.isEnabled && current!!.isVisibleToUser) return current
-                val parent = current!!.parent
-                current!!.recycle()
-                current = parent
+        val own = node.text?.toString().orEmpty() + node.contentDescription?.toString().orEmpty()
+        if (own.contains(keyword)) {
+            var n: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
+            repeat(5) {
+                val current = n ?: return@repeat
+                if (current.isClickable && current.isEnabled) return current
+                val parent = current.parent; current.recycle(); n = parent
             }
-            current?.recycle()
+            n?.recycle()
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            val match = findClickable(child, keyword)
-            child.recycle()
-            if (match != null) return match
+            val found = findClickable(child, keyword); child.recycle()
+            if (found != null) return found
         }
         return null
     }
 
     private fun publish(message: String) {
-        getSharedPreferences("assistant_state", MODE_PRIVATE).edit()
-            .putString("last_status", message)
-            .putLong("last_status_at", System.currentTimeMillis())
-            .apply()
+        prefs().edit().putString("last_status", message).putLong("last_status_at", System.currentTimeMillis()).apply()
     }
 
     override fun onInterrupt() { publish("无障碍服务中断") }
-
-    override fun onDestroy() {
-        recognizer.close()
-        super.onDestroy()
-    }
+    override fun onDestroy() { recognizer.close(); super.onDestroy() }
 }
