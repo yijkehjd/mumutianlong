@@ -22,7 +22,9 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Build debug APK
-        run: gradle assembleDebug 2>&1 | tee build.log
+        run: |
+          set -o pipefail
+          gradle assembleDebug 2>&1 | tee build.log
       - name: Inspect build output
         if: always()
         run: |

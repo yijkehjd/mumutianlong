@@ -59,10 +59,10 @@ class SceneRecognizer {
                 val title = current?.let { t -> safe.firstOrNull { l -> t.aliases.any { l.text.contains(it) } } }
                 if (title != null) {
                     val sameRow = safe
-                        .filter { l -> TaskFlows.ENTRY_WORDS.any { l.text.contains(it) } }
-                        .filter { l -> abs(l.box.centerY() - title.box.centerY()).toFloat() < height * 0.16f }
-                        .filter { l -> l.box.centerX() >= title.box.left }
-                        .minByOrNull { abs(l.box.centerY() - title.box.centerY()) }
+                        .filter { line: TextLine -> TaskFlows.ENTRY_WORDS.any { line.text.contains(it) } }
+                        .filter { line: TextLine -> abs(line.box.centerY() - title.box.centerY()).toFloat() < height * 0.16f }
+                        .filter { line: TextLine -> line.box.centerX() >= title.box.left }
+                        .minByOrNull { line: TextLine -> abs(line.box.centerY() - title.box.centerY()) }
                     sameRow ?: match(TaskFlows.ENTRY_WORDS) ?: title
                 } else {
                     val next = TaskFlows.ALL.firstOrNull { t -> safe.any { l -> t.aliases.any { l.text.contains(it) } } }
