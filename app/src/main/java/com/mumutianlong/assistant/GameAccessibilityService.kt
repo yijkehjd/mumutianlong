@@ -41,9 +41,22 @@ class GameAccessibilityService : AccessibilityService() {
     )
     private val completionWords = listOf("副本完成", "通关成功", "挑战成功", "恭喜通关", "副本结算", "完成副本")
 
+    // Poll independently of game accessibility events. Many games expose little or no
+    // accessibility text/events, so event-only scanning can leave Start apparently idle.
+    private val monitor = object : Runnable {
+        override fun run() {
+            if (prefsRunning()) {
+                if (Build.VERSION.SDK_INT >= 30) capture() else inspectNodes()
+            }
+            handler.postDelayed(this, 2500)
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
-        publish("无障碍服务已连接")
+        publish("无障碍服务已连接，监控循环已启动")
+        handler.removeCallbacks(monitor)
+        handler.post(monitor)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -82,11 +95,19 @@ class GameAccessibilityService : AccessibilityService() {
                         if (prefs().getBoolean("ai_enabled", false) && AiKeyStore(this@GameAccessibilityService).read().isNotBlank()) {
                             ai.analyze(frame) { result ->
                                 runOnUiThread {
-                                    result.onSuccess { handleAi(it, frame.width, frame.height) }
-                                    result.onFailure { publish("AI分析失败，回退本地OCR：${it.message}") ; runLocalOcr(frame) }
-                                    frame.recycle()
-                                    busy.set(false)
-                                    schedule(3500)
+                                    if (result.isSuccess) {
+                                        handleAi(result.getOrThrow(), frame.width, frame.height)
+                                        frame.recycle()
+                                        busy.set(false)
+                                        schedule(3500)
+                                    } else {
+                                        publish("AI分析失败，回退本地OCR：${result.exceptionOrNull()?.message}")
+                                        runLocalOcr(frame) {
+                                            frame.recycle()
+                                            busy.set(false)
+                                            schedule(2200)
+                                        }
+                                    }
                                 }
                             }
                         } else {
@@ -129,7 +150,7 @@ class GameAccessibilityService : AccessibilityService() {
         } ?: run { publish("本地OCR：未发现待执行任务"); return }
         val title = lines.firstOrNull { l -> chosen.value.any { l.text.contains(it) } } ?: return
         val button = lines.filter { it.text.contains("参加") || it.text.contains("前往") }
-            .minByOrNull { kotlin.math.abs(it.boundingBox?.centerY() ?: Int.MAX_VALUE - (title.boundingBox?.centerY() ?: 0)) }
+            .minByOrNull { kotlin.math.abs((it.boundingBox?.centerY() ?: Int.MAX_VALUE) - (title.boundingBox?.centerY() ?: 0)) }
             ?.takeIf { kotlin.math.abs((it.boundingBox?.centerY() ?: 0) - (title.boundingBox?.centerY() ?: 0)) < height * .14 }
         val rect = button?.boundingBox ?: title.boundingBox ?: return
         tap(rect.centerX().toFloat() * resources.displayMetrics.widthPixels / width,
@@ -226,5 +247,5 @@ class GameAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() { publish("无障碍服务中断") }
-    override fun onDestroy() { recognizer.close(); super.onDestroy() }
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); recognizer.close(); super.onDestroy() }
 }
