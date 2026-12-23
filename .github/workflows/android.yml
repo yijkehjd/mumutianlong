@@ -23,9 +23,11 @@ jobs:
           gradle-version: '8.7'
       - name: Build debug APK
         run: gradle assembleDebug 2>&1 | tee build.log
-      - name: Report build errors as annotations
-        if: failure()
+      - name: Inspect build output
+        if: always()
         run: |
+          echo "::notice::LOG_TAIL: $(tail -n 35 build.log | tr '\n' '|')"
+          echo "::notice::APK_FILES: $(find . -name '*.apk' -print | tr '\n' ' ')"
           grep -E '^e: |^w: |FAILED|FAILURE:|What went wrong|Execution failed|error:' build.log \
             | head -40 | while IFS= read -r line; do echo "::error::$line"; done
       - name: Upload APK
