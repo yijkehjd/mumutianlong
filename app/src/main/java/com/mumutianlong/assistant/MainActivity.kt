@@ -1,176 +1,224 @@
 package com.mumutianlong.assistant
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
+import android.view.Gravity
 import android.view.ViewGroup
-import android.view.accessibility.AccessibilityManager
-import android.widget.*
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 
 class MainActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences("assistant_state", Context.MODE_PRIVATE) }
-    private lateinit var status: TextView
+
+    private lateinit var statusView: TextView
+    private lateinit var logView: TextView
+    private lateinit var logScroll: ScrollView
+    private val checks = ArrayList<CheckBox>()
+    private val prefs by lazy { getSharedPreferences("assistant_state", MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
-    private val refresh = object : Runnable {
+    private val refresher = object : Runnable {
         override fun run() {
-            if (::status.isInitialized) status.text = statusText()
+            statusView.text = "状态：${Engine.status}\n最近动作：${Engine.lastAction.ifBlank { "无" }}\n最近识别：${Engine.lastOcr.take(90).ifBlank { "无" }}"
             handler.postDelayed(this, 1000)
         }
     }
 
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
+        Engine.attach(filesDir)
+
+        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 18, 22, 18)
+            setPadding(dp(10), dp(8), dp(8), dp(8))
         }
-        root.addView(TextView(this).apply {
-            text = "天龙八部手游 · 自动任务助手 2.0.0"
-            textSize = 22f
-        })
-        status = TextView(this).apply { textSize = 14f; setPadding(10, 12, 10, 12) }
-        root.addView(status, match())
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#11151F"))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        root.addView(left, LinearLayout.LayoutParams(dp(390), ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
 
-        root.addView(TextView(this).apply { text = "自动任务（按 每日任务 → 夺宝马贼 → 每日副本 顺序执行）"; textSize = 16f })
-        var lastGroup: TaskGroup? = null
-        TaskFlows.ALL.forEach { task ->
-            if (task.group != lastGroup) {
-                root.addView(TextView(this).apply {
-                    text = "— ${task.group.label} —"
-                    textSize = 15f
-                    setPadding(0, 8, 0, 0)
+        val title = TextView(this).apply {
+            text = "天龙任务助手 v3.0 · root 直驱"
+            textSize = 17f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#1B2436"))
+        }
+        left.addView(title)
+
+        statusView = TextView(this).apply {
+            text = "状态：未启动"
+            textSize = 12f
+            setTextColor(Color.parseColor("#33415C"))
+            setPadding(0, dp(4), 0, dp(6))
+        }
+        left.addView(statusView)
+
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(button("开始") {
+            Engine.log("点击「开始」")
+            RunnerService.start(this@MainActivity)
+            Engine.log("已请求启动前台服务，请切回游戏画面")
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row1.addView(button("停止") {
+            Engine.log("点击「停止」")
+            RunnerService.stop(this@MainActivity)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row1.addView(button("环境自检") {
+            Thread { Diagnostics.run { line -> Engine.log(line) } }.start()
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        left.addView(row1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(button("测试点击") {
+            Thread {
+                try {
+                    val r = RootCommand.tap(640, 360)
+                    Engine.log("测试点击 (640,360)：$r —— 请观察游戏内是否有触摸反馈")
+                } catch (e: Exception) { Engine.log("测试点击失败：${e.message}") }
+            }.start()
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(button("AI 设置") { showAiSettings() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(button("清空日志") { Engine.clear(); refreshLog() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        left.addView(row2, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        left.addView(TextView(this).apply {
+            text = "任务队列（取消勾选即跳过）"
+            textSize = 13f; setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(2))
+        })
+
+        val saved: Set<String> = prefs.getStringSet(TaskFlows.PREF_TASKS, null) ?: emptySet()
+        val taskContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var lastGroup = ""
+        for (t in TaskFlows.ALL) {
+            if (t.group != lastGroup) {
+                lastGroup = t.group
+                taskContainer.addView(TextView(this).apply {
+                    text = "— $lastGroup —"; textSize = 11f
+                    setTextColor(Color.parseColor("#7A86A0"))
+                    setPadding(0, dp(3), 0, 0)
                 })
-                lastGroup = task.group
             }
-            root.addView(CheckBox(this).apply {
-                text = task.name
-                isChecked = prefs.getBoolean("task_${task.name}", true)
-                setOnCheckedChangeListener { _, checked ->
-                    prefs.edit().putBoolean("task_${task.name}", checked).apply()
-                }
-            })
+            val cb = CheckBox(this).apply {
+                text = "${t.name}  (每日 ${t.limit} 次)"
+                textSize = 12f
+                isChecked = saved.isEmpty() || saved.contains(t.name)
+                setOnCheckedChangeListener { _, _ -> saveChecks() }
+            }
+            checks.add(cb)
+            taskContainer.addView(cb)
         }
+        val taskScroll = ScrollView(this).apply { addView(taskContainer) }
+        left.addView(taskScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        root.addView(Button(this).apply {
-            text = "悬浮窗权限（开始/停止/急停）"
-            setOnClickListener {
-                if (Settings.canDrawOverlays(this@MainActivity)) {
-                    Toast.makeText(this@MainActivity, "悬浮窗权限已授予", Toast.LENGTH_SHORT).show()
-                } else {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")))
-                }
-            }
-        }, match())
-        root.addView(Button(this).apply {
-            text = "AI 视觉识别设置（智谱 GLM-4V-Flash 免费）"
-            setOnClickListener { showAiSettings() }
-        }, match())
-        root.addView(Button(this).apply {
-            text = "打开无障碍设置"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        }, match())
-        root.addView(Button(this).apply {
-            text = "开始"
-            setOnClickListener {
-                if (!isAccessibilityEnabled()) {
-                    Toast.makeText(this@MainActivity, "请先启用无障碍服务", Toast.LENGTH_LONG).show()
-                } else {
-                    prefs.edit().putBoolean("running", true)
-                        .putString("last_status", "启动成功，等待游戏画面").apply()
-                }
-            }
-        }, match())
-        root.addView(Button(this).apply {
-            text = "停止"
-            setOnClickListener {
-                prefs.edit().putBoolean("running", false)
-                    .putString("last_status", "用户停止").apply()
-            }
-        }, match())
-        root.addView(TextView(this).apply {
-            text = "\n运行方式：悬浮窗单击开始/停止，双击或连按两次音量下急停。\n" +
-                "混合识别：本地中文 OCR + 关键词/同行按钮关联为主，未知画面才调用免费视觉模型兜底。\n" +
-                "战斗完全依赖游戏自带自动战斗；连续两帧确认通关才计入次数。\n" +
-                "已 root：系统截图失败时用 su screencap 兜底，可绕过 FLAG_SECURE。"
-            textSize = 13f
+        left.addView(TextView(this).apply {
+            text = "无需无障碍服务 / 无需悬浮窗权限。日志：" + Engine.logFile()?.absolutePath
+            textSize = 10f; setTextColor(Color.parseColor("#8A93A8"))
+            setPadding(0, dp(4), 0, 0)
         })
-        setContentView(ScrollView(this).apply { addView(root) })
+
+        right.addView(TextView(this).apply {
+            text = "运行日志（每一步的识别结果与点击坐标）"
+            textSize = 12f; setTextColor(Color.parseColor("#8FA6D8"))
+        })
+        logView = TextView(this).apply {
+            text = ""; textSize = 11f
+            setTextColor(Color.parseColor("#D7E2F5"))
+            typeface = Typeface.MONOSPACE
+        }
+        logScroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#11151F"))
+            addView(logView)
+        }
+        right.addView(logScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
     }
 
-    private fun statusText(): String {
-        val running = prefs.getBoolean("running", false)
-        val ai = if (prefs.getBoolean("ai_enabled", false)) "已开启" else "未开启（纯本地规则）"
-        return "运行：${if (running) "运行中" else "已停止"}\n" +
-            "${prefs.getString("last_status", "等待启动")}\n" +
-            "最近完成：${prefs.getString("last_completion", "尚无记录")}\n" +
-            "无障碍：${if (isAccessibilityEnabled()) "已启用" else "未启用"}　" +
-            "悬浮窗：${if (Settings.canDrawOverlays(this)) "已授权" else "未授权"}\n" +
-            "AI 兜底：$ai"
+    private fun button(label: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label; textSize = 12f; isAllCaps = false
+            setOnClickListener { action() }
+        }
+
+    private fun saveChecks() {
+        val set = HashSet<String>()
+        for (i in checks.indices) if (checks[i].isChecked) set.add(TaskFlows.ALL[i].name)
+        prefs.edit().putStringSet(TaskFlows.PREF_TASKS, set).apply()
     }
 
     private fun showAiSettings() {
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 12, 24, 8)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(4))
         }
         val endpoint = EditText(this).apply {
-            hint = "OpenAI 兼容接口 URL"
-            setText(prefs.getString("ai_endpoint", AiVisionClient.DEFAULT_ENDPOINT))
+            hint = "endpoint"; setText(prefs.getString("ai_endpoint", AiVisionClient.DEFAULT_ENDPOINT))
+            textSize = 12f
         }
         val model = EditText(this).apply {
-            hint = "视觉模型名称"
-            setText(prefs.getString("ai_model", AiVisionClient.DEFAULT_MODEL))
+            hint = "model"; setText(prefs.getString("ai_model", AiVisionClient.DEFAULT_MODEL))
+            textSize = 12f
         }
         val key = EditText(this).apply {
-            hint = "API Key（留空则保留已保存密钥）"
-            inputType = 129
+            hint = "API Key（留空即清除）"; textSize = 12f
         }
-        val enabled = CheckBox(this).apply {
-            text = "启用 AI 视觉兜底（截图将发送到所配置的服务商）"
+        val enable = CheckBox(this).apply {
+            text = "启用 AI 视觉兜底（不填 Key 则纯离线）"
             isChecked = prefs.getBoolean("ai_enabled", false)
         }
-        box.addView(TextView(this).apply {
-            text = "默认使用智谱 GLM-4V-Flash：官方标注为完全免费的图像理解模型，有速率限制。" +
-                "不填 Key 或不开启时，全部走本地 OCR，零费用零联网。API Key 用 Android Keystore 加密保存。"
-            textSize = 13f
-        })
-        box.addView(endpoint); box.addView(model); box.addView(key); box.addView(enabled)
-        AlertDialog.Builder(this).setTitle("AI API 配置").setView(box)
+        box.addView(endpoint); box.addView(model); box.addView(key); box.addView(enable)
+        AlertDialog.Builder(this)
+            .setTitle("AI 视觉识别设置（可选）")
+            .setView(box)
             .setPositiveButton("保存") { _, _ ->
-                val url = endpoint.text.toString().trim()
-                if (!url.startsWith("https://")) {
-                    Toast.makeText(this, "接口必须使用 HTTPS", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                prefs.edit().putString("ai_endpoint", url)
+                prefs.edit()
+                    .putString("ai_endpoint", endpoint.text.toString().trim())
                     .putString("ai_model", model.text.toString().trim())
-                    .putBoolean("ai_enabled", enabled.isChecked).apply()
-                if (key.text.isNotBlank()) AiKeyStore(this).save(key.text.toString())
-                Toast.makeText(this, "AI 配置已保存", Toast.LENGTH_SHORT).show()
+                    .putBoolean("ai_enabled", enable.isChecked)
+                    .apply()
+                AiKeyStore(this).save(key.text.toString().trim())
+                Engine.log("AI 设置已保存：启用=${enable.isChecked} model=${model.text}")
             }
-            .setNegativeButton("取消", null).show()
+            .setNegativeButton("取消", null)
+            .show()
     }
 
-    private fun match() = ViewGroup.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-    )
-
-    private fun isAccessibilityEnabled(): Boolean {
-        val m = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
-        return m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
-            it.resolveInfo.serviceInfo.packageName == packageName &&
-                it.resolveInfo.serviceInfo.name.endsWith("GameAccessibilityService")
-        }
+    private fun appendLog(line: String) {
+        logView.append(line + "\n")
+        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
-    override fun onResume() { super.onResume(); handler.post(refresh) }
-    override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
+    private fun refreshLog() {
+        logView.text = Engine.snapshot().joinToString("\n")
+        if (logView.text.isNotEmpty()) logView.append("\n")
+        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Engine.onLog = { line -> runOnUiThread { appendLog(line) } }
+        refreshLog()
+        handler.post(refresher)
+    }
+
+    override fun onPause() {
+        Engine.onLog = null
+        handler.removeCallbacks(refresher)
+        super.onPause()
+    }
 }

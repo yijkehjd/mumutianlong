@@ -1,0 +1,205 @@
+package com.mumutianlong.assistant
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.random.Random
+
+/** Foreground loop: screenshot -> OCR -> decide -> root input tap -> wait. */
+class RunnerService : Service() {
+
+    companion object {
+        const val ACTION_STOP = "com.mumutianlong.assistant.STOP"
+        fun start(ctx: Context) {
+            val i = Intent(ctx, RunnerService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
+            else ctx.startService(i)
+        }
+        fun stop(ctx: Context) {
+            ctx.startService(Intent(ctx, RunnerService::class.java).setAction(ACTION_STOP))
+        }
+    }
+
+    private var worker: Thread? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        Engine.attach(filesDir)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel("runner", "任务运行", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            Engine.log("收到停止指令")
+            Engine.running = false
+            Engine.status = "正在停止"
+            return START_NOT_STICKY
+        }
+        if (Engine.running) return START_STICKY
+        val notification: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, "runner")
+        } else {
+            @Suppress("DEPRECATION") Notification.Builder(this)
+        }.setContentTitle("天龙任务助手")
+            .setContentText("任务引擎运行中")
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .build()
+        startForeground(1, notification)
+        Engine.running = true
+        Engine.taskIndex = 0
+        Engine.status = "运行中"
+        worker = Thread { loop() }.apply { isDaemon = true; start() }
+        return START_STICKY
+    }
+
+    private fun loadEnabled(): List<TaskFlows.Task> {
+        val prefs = getSharedPreferences("assistant_state", Context.MODE_PRIVATE)
+        val set = prefs.getStringSet(TaskFlows.PREF_TASKS, null) ?: return TaskFlows.ALL
+        val out = ArrayList<TaskFlows.Task>()
+        for (t in TaskFlows.ALL) if (set.contains(t.name)) out.add(t)
+        return out
+    }
+
+    private fun loop() {
+        val ocr = OcrEngine()
+        val ai = AiVisionClient(this)
+        var stall = 0
+        var lastClickAt = 0L
+        var lastAiAt = 0L
+        var lastTap = ""
+        val done = HashMap<String, Int>()
+        try {
+            Engine.log("=== 引擎启动（root shell 模式）===")
+            val identity = RootCommand.checkRoot()
+            Engine.log("root 校验通过：$identity")
+            val probe = RootCommand.capture()
+            Engine.log("截图通道通过：${probe.width}x${probe.height}")
+            probe.recycle()
+            val enabled = loadEnabled()
+            Engine.log("已启用 ${enabled.size} 项任务：" + enabled.joinToString("、") { it.name })
+
+            while (Engine.running) {
+                val bitmap = RootCommand.capture()
+                val w = bitmap.width
+                val h = bitmap.height
+                val lines = ocr.read(bitmap)
+                val summary = lines.take(16).joinToString(" | ") { it.text }
+                Engine.lastOcr = summary
+                if (lines.isEmpty()) Engine.log("本帧 OCR 无文字（可能是纯画面/加载中）")
+                else Engine.log("OCR ${lines.size} 行：$summary")
+
+                val idx = Engine.taskIndex
+                val task: TaskFlows.Task? = if (idx < enabled.size) enabled[idx] else null
+                Engine.status = if (task != null) "运行中：${task.name} (${idx + 1}/${enabled.size})" else "运行中：收尾"
+                val decision = Brain.decide(lines, w, h, task)
+
+                if (decision != null && decision.x > 0 && decision.y > 0) {
+                    stall = 0
+                    val now = SystemClock.elapsedRealtime()
+                    val key = "${decision.label}@${decision.x},${decision.y}"
+                    if (now - lastClickAt >= TaskFlows.CLICK_INTERVAL_MS && key != lastTap) {
+                        val jx = (Random.nextInt(-4, 5))
+                        val jy = (Random.nextInt(-4, 5))
+                        val x = (decision.x + jx).coerceIn(6, w - 6)
+                        val y = (decision.y + jy).coerceIn(6, h - 6)
+                        val r = RootCommand.tap(x, y)
+                        lastClickAt = now
+                        lastTap = key
+                        Engine.lastAction = "点击(${x},${y}) ${decision.label} / ${decision.reason} / $r"
+                        Engine.log("→ ${Engine.lastAction}")
+                    } else {
+                        Engine.log("节流中，暂不点击：${decision.label}")
+                    }
+                    if (decision.completed && task != null) {
+                        val n = (done[task.name] ?: 0) + 1
+                        done[task.name] = n
+                        Engine.log("任务「${task.name}」判定完成 $n/${task.limit}（依据：${decision.reason}）")
+                        if (n >= task.limit) {
+                            Engine.taskIndex = idx + 1
+                            Engine.log("→ 进入下一项：${if (idx + 1 < enabled.size) enabled[idx + 1].name else "全部完成"}")
+                        }
+                    }
+                } else {
+                    if (decision != null && decision.completed && task != null) {
+                        val n = (done[task.name] ?: 0) + 1
+                        done[task.name] = n
+                        Engine.log("任务「${task.name}」判定完成 $n/${task.limit}（无可点按钮）")
+                        if (n >= task.limit) Engine.taskIndex = idx + 1
+                    } else {
+                        stall++
+                        Engine.log("无可点击目标（连续 $stall 帧）")
+                    }
+                }
+
+                // Optional free vision fallback, only when local rules are stuck.
+                val now = SystemClock.elapsedRealtime()
+                if (stall >= 3 && ai.available() && ai.throttleOk() &&
+                    now - lastAiAt >= TaskFlows.AI_MIN_INTERVAL_MS
+                ) {
+                    lastAiAt = now
+                    val box = AtomicReference<List<Double>?>(null)
+                    val latch = CountDownLatch(1)
+                    val copy = bitmap.copy(bitmap.config ?: android.graphics.Bitmap.Config.ARGB_8888, false)
+                    try {
+                        ai.analyze(copy) { result ->
+                            val v = result.getOrNull()
+                            if (v != null && v.confidence >= 0.7 && v.target != null) box.set(v.target)
+                            latch.countDown()
+                        }
+                        latch.await(10, TimeUnit.SECONDS)
+                    } catch (e: Exception) {
+                        Engine.log("AI 兜底异常：${e.message}")
+                    }
+                    copy.recycle()
+                    val b = box.get()
+                    if (b != null && b.size == 4) {
+                        val x = ((b[0] + b[2]) / 2 * w).toInt().coerceIn(6, w - 6)
+                        val y = ((b[1] + b[3]) / 2 * h).toInt().coerceIn(6, h - 6)
+                        val r = RootCommand.tap(x, y)
+                        Engine.log("→ AI 兜底点击(${x},${y}) $r")
+                        stall = 0
+                    } else {
+                        Engine.log("AI 兜底未给出可靠目标，降级为等待")
+                    }
+                }
+                bitmap.recycle()
+
+                if (Engine.taskIndex >= enabled.size && enabled.isNotEmpty()) {
+                    Engine.log("=== 全部 ${enabled.size} 项任务已完成，自动停止 ===")
+                    Engine.running = false
+                    break
+                }
+                Thread.sleep(TaskFlows.CYCLE_MS)
+            }
+        } catch (e: Exception) {
+            Engine.log("!! 引擎异常停止：${e.javaClass.simpleName} ${e.message}")
+            Engine.status = "异常停止：${e.message}"
+        } finally {
+            ocr.close()
+            Engine.running = false
+            if (Engine.status.startsWith("运行")) Engine.status = "已停止"
+            Engine.log("=== 引擎已停止 ===")
+            stopForeground(true)
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        Engine.running = false
+        super.onDestroy()
+    }
+}
