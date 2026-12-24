@@ -92,7 +92,8 @@ object VisualDetector {
     fun isActivityPage(bitmap: Bitmap): Boolean {
         val card = beigeRatio(bitmap, 150, 130, 780, 510, 12)
         val tab = beigeRatio(bitmap, 150, 78, 1100, 115, 8)
-        return card > 0.22 && tab > 0.25
+        // Team/accept/chapter panels share the same beige chrome; require real card buttons.
+        return card > 0.22 && tab > 0.25 && joinGrid(bitmap).any { it.state != "无" }
     }
 
     /** 「日常活动」tab highlighted (bright gold) vs other dim tabs. */
@@ -136,13 +137,15 @@ object VisualDetector {
      * Tomorrow's per-task walkthrough will extend this table (see StageJournal).
      */
     fun frameKind(bitmap: Bitmap): String {
-        if (isActivityPage(bitmap)) return "活动页"
+        // Panels share the beige chrome, so test their UNIQUE widgets first.
+        // 「自动组队设置」gold plaque at (1085,95) exists only on the team/match page.
+        val teamGold = ratios(bitmap, 1085, 95).first
+        if (teamGold > 0.35) return "组队匹配页"
         val acceptGold = ratios(bitmap, 1095, 165).first
         if (acceptGold > 0.20) return "接取面板"
-        val green = ratios(bitmap, 640, 155).third
-        if (green > 0.25) return "组队匹配页"
         val goGold = ratios(bitmap, 1095, 648).first
         if (goGold > 0.20) return "章节关卡页"
+        if (isActivityPage(bitmap)) return "活动页"
         return "野外/自动寻路"
     }
 }
