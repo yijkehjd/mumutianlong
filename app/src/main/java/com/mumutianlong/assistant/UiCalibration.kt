@@ -32,6 +32,24 @@ object UiCalibration {
     /** 「参加」in 特别活动 first row (measured on 天阙争锋). */
     val JOIN_SPECIAL_FIRST: Pair<Float, Float> = 0.311f to 0.281f
 
+    /** 日常活动 8 cards, row-major, exactly matching JOIN_BUTTONS order. */
+    private val DAILY_ORDER: List<String> = listOf(
+        "每日任务", "帮会任务", "英雄试炼", "夺宝马贼",
+        "江湖历练", "武林悬赏令", "科举考试", "分金定穴"
+    )
+
+    /** Coordinate-only join button for a task, used when OCR cannot read the screen. */
+    fun joinFor(name: String, tab: String, width: Int, height: Int): Pair<Int, Int>? {
+        if (tab == "特别活动") {
+            return (JOIN_SPECIAL_FIRST.first * width).toInt() to
+                (JOIN_SPECIAL_FIRST.second * height).toInt()
+        }
+        val i = DAILY_ORDER.indexOf(name)
+        if (i < 0 || i >= JOIN_BUTTONS.size) return null
+        val p = JOIN_BUTTONS[i]
+        return (p.first * width).toInt() to (p.second * height).toInt()
+    }
+
     /** Tab centers (x/width) on the 活动 page, measured on 特别活动 screenshots. */
     fun tabX(tab: String): Float? = when (tab) {
         "日常活动" -> 0.164f

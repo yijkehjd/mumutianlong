@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0A1020</color>
-    <color name="card">#141D31</color>
-    <color name="card_alt">#1A2540</color>
-    <color name="stroke">#26334F</color>
-    <color name="log_bg">#080D18</color>
-    <color name="accent">#3B82F6</color>
-    <color name="accent2">#2563EB</color>
-    <color name="accent_dark">#1D4ED8</color>
-    <color name="cyan">#22D3EE</color>
-    <color name="green">#34D399</color>
-    <color name="red">#F87171</color>
-    <color name="gold">#FBBF24</color>
-    <color name="text">#E9EFFB</color>
-    <color name="dim">#8B9BB8</color>
+    <color name="bg">#F2F5FB</color>
+    <color name="card">#FFFFFF</color>
+    <color name="card_alt">#F7F9FD</color>
+    <color name="stroke">#E1E7F2</color>
+    <color name="log_bg">#F6F8FC</color>
+    <color name="accent">#4F46E5</color>
+    <color name="accent2">#6366F1</color>
+    <color name="accent_dark">#4338CA</color>
+    <color name="cyan">#2563EB</color>
+    <color name="green">#15803D</color>
+    <color name="red">#DC2626</color>
+    <color name="gold">#B45309</color>
+    <color name="text">#1E293B</color>
+    <color name="dim">#6B7A90</color>
     <color name="white">#FFFFFF</color>
+    <color name="log_text">#334155</color>
 </resources>

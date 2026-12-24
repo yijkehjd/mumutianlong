@@ -2,314 +2,327 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="horizontal"
+    android:orientation="vertical"
     android:background="@color/bg"
-    android:padding="12dp">
+    android:padding="14dp">
 
+    <!-- App bar -->
     <LinearLayout
-        android:layout_width="320dp"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_card"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="天龙任务助手"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:textColor="@color/text" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:text="坐标脚本引擎 · v5.0 · 1280×720"
+            android:textSize="10sp"
+            android:textColor="@color/dim" />
+
+        <TextView
+            android:id="@+id/badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_badge"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:text="● 未启动"
+            android:textSize="11sp"
+            android:textColor="@color/cyan" />
+    </LinearLayout>
+
+    <!-- Status strip -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_card"
+        android:padding="12dp">
 
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/bg_card"
-            android:padding="12dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="天龙任务助手"
-                    android:textSize="18sp"
-                    android:textStyle="bold"
-                    android:textColor="@color/white" />
-
-                <TextView
-                    android:id="@+id/badge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_badge"
-                    android:paddingLeft="10dp"
-                    android:paddingRight="10dp"
-                    android:paddingTop="3dp"
-                    android:paddingBottom="3dp"
-                    android:text="● 未启动"
-                    android:textSize="10sp"
-                    android:textColor="@color/cyan" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="场景状态机引擎 · v4.4 · 1280×720"
-                android:textSize="10sp"
-                android:textColor="@color/dim" />
+            android:layout_weight="1"
+            android:orientation="vertical">
 
             <TextView
                 android:id="@+id/statusText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
                 android:text="状态：未启动"
-                android:textSize="12sp"
+                android:textSize="13sp"
+                android:textStyle="bold"
                 android:textColor="@color/text" />
 
             <TextView
                 android:id="@+id/diagText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:text="正在检测环境…"
                 android:textSize="10sp"
                 android:textColor="@color/dim" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/channelText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:text="通道：未检测"
+            android:textSize="10sp"
+            android:textColor="@color/cyan" />
+    </LinearLayout>
+
+    <!-- Main area -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <!-- Control column -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:layout_width="330dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
 
             <Button
                 android:id="@+id/btnStart"
-                android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_weight="1"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
                 android:background="@drawable/btn_primary"
                 android:textColor="@color/white"
-                android:text="▶ 开始"
-                android:textSize="12sp"
+                android:text="▶  开始任务"
+                android:textSize="16sp"
+                android:textStyle="bold"
                 android:minHeight="0dp"
                 android:minWidth="0dp"
                 android:stateListAnimator="@null" />
 
             <Button
                 android:id="@+id/btnStop"
-                android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="6dp"
                 android:background="@drawable/btn_ghost"
                 android:textColor="@color/text"
-                android:text="■ 停止"
-                android:textSize="12sp"
+                android:text="■  停止"
+                android:textSize="13sp"
                 android:minHeight="0dp"
                 android:minWidth="0dp"
                 android:stateListAnimator="@null" />
-        </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="32dp"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnDiag"
-                style="@style/GhostButton"
-                android:text="重新自检" />
-
-            <Button
-                android:id="@+id/btnTap"
-                style="@style/GhostButton"
-                android:layout_marginStart="6dp"
-                android:text="测试点击" />
-
-            <Button
-                android:id="@+id/btnCompat"
-                style="@style/GhostButton"
-                android:layout_marginStart="6dp"
-                android:text="兼容模式" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="32dp"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnAi"
-                style="@style/GhostButton"
-                android:text="AI 设置" />
-
-            <Button
-                android:id="@+id/btnShot"
-                style="@style/GhostButton"
-                android:layout_marginStart="6dp"
-                android:text="切截图" />
-
-            <Button
-                android:id="@+id/btnClear"
-                style="@style/GhostButton"
-                android:layout_marginStart="6dp"
-                android:text="清空日志" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical"
-            android:background="@drawable/bg_card"
-            android:padding="10dp">
-
-            <TextView
-                android:layout_width="wrap_content"
+            <!-- 2x2 environment cards -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="环境通道状态"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:textColor="@color/text" />
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:background="@drawable/btn_ghost"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp">
+                    <View android:id="@+id/dotRoot" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/dot_idle" />
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:text="ROOT" android:textSize="10sp" android:textColor="@color/text" />
+                    <TextView android:id="@+id/txtRoot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未检测" android:textSize="9sp" android:textColor="@color/dim" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:gravity="center_vertical"
+                    android:background="@drawable/btn_ghost"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp">
+                    <View android:id="@+id/dotCapture" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/dot_idle" />
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:text="截图" android:textSize="10sp" android:textColor="@color/text" />
+                    <TextView android:id="@+id/txtCapture" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未检测" android:textSize="9sp" android:textColor="@color/dim" />
+                </LinearLayout>
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-                <View android:id="@+id/dotRoot" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/dot_idle" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="ROOT 通道" android:textSize="11sp" android:textColor="@color/text" />
-                <TextView android:id="@+id/txtRoot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未检测" android:textSize="10sp" android:textColor="@color/dim" />
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:background="@drawable/btn_ghost"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp">
+                    <View android:id="@+id/dotOcr" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/dot_idle" />
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:text="中文OCR" android:textSize="10sp" android:textColor="@color/text" />
+                    <TextView android:id="@+id/txtOcr" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未检测" android:textSize="9sp" android:textColor="@color/dim" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:gravity="center_vertical"
+                    android:background="@drawable/btn_ghost"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp">
+                    <View android:id="@+id/dotInject" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/dot_idle" />
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:text="点击注入" android:textSize="10sp" android:textColor="@color/text" />
+                    <TextView android:id="@+id/txtInject" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未检测" android:textSize="9sp" android:textColor="@color/dim" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Tools -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <Button android:id="@+id/btnDiag" style="@style/GhostButton" android:text="重新自检" />
+                <Button android:id="@+id/btnTap" style="@style/GhostButton" android:layout_marginStart="6dp" android:text="测试点击" />
+                <Button android:id="@+id/btnCompat" style="@style/GhostButton" android:layout_marginStart="6dp" android:text="兼容模式" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-                <View android:id="@+id/dotCapture" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/dot_idle" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="画面截图" android:textSize="11sp" android:textColor="@color/text" />
-                <TextView android:id="@+id/txtCapture" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未检测" android:textSize="10sp" android:textColor="@color/dim" />
+                android:layout_height="34dp"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+                <Button android:id="@+id/btnAi" style="@style/GhostButton" android:text="AI 设置" />
+                <Button android:id="@+id/btnShot" style="@style/GhostButton" android:layout_marginStart="6dp" android:text="切截图" />
+                <Button android:id="@+id/btnScript" style="@style/GhostButton" android:layout_marginStart="6dp" android:text="脚本兜底 开" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-                <View android:id="@+id/dotOcr" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/dot_idle" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="中文 OCR" android:textSize="11sp" android:textColor="@color/text" />
-                <TextView android:id="@+id/txtOcr" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未检测" android:textSize="10sp" android:textColor="@color/dim" />
+                android:layout_height="30dp"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+                <Button android:id="@+id/btnClear" style="@style/GhostButton" android:layout_height="30dp" android:text="清空日志" />
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:gravity="center_vertical"
+                    android:text="OCR 读不出字时自动按坐标执行"
+                    android:textSize="9sp"
+                    android:textColor="@color/dim" />
             </LinearLayout>
 
+            <!-- Task queue -->
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-                <View android:id="@+id/dotInject" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/dot_idle" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="点击注入" android:textSize="11sp" android:textColor="@color/text" />
-                <TextView android:id="@+id/txtInject" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未检测" android:textSize="10sp" android:textColor="@color/dim" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical"
-            android:background="@drawable/bg_card"
-            android:padding="10dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="任务队列 · 取消勾选即跳过"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:textColor="@color/text" />
-
-            <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:layout_marginTop="4dp"
-                android:scrollbars="none">
-                <LinearLayout
-                    android:id="@+id/taskContainer"
-                    android:layout_width="match_parent"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_card"
+                android:padding="10dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-            </ScrollView>
-        </LinearLayout>
+                    android:text="任务队列 · 取消勾选即跳过"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text" />
 
-        <TextView
-            android:id="@+id/footText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="日志：/sdcard/Android/data/com.mumutianlong.assistant/files/mumutianlong.log"
-            android:textSize="9sp"
-            android:textColor="@color/dim" />
-    </LinearLayout>
+                <ScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginTop="4dp"
+                    android:scrollbars="none">
+                    <LinearLayout
+                        android:id="@+id/taskContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </ScrollView>
+            </LinearLayout>
 
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:layout_marginStart="10dp"
-        android:orientation="vertical"
-        android:background="@drawable/bg_card"
-        android:padding="10dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
             <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="运行日志"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:textColor="@color/text" />
-            <TextView
-                android:id="@+id/channelText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="通道：未检测"
-                android:textSize="10sp"
-                android:textColor="@color/cyan" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
-            android:text="每步 OCR 原文 / 判定理由 / 点击坐标"
-            android:textSize="10sp"
-            android:textColor="@color/dim" />
-
-        <ScrollView
-            android:id="@+id/logScroll"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_log"
-            android:padding="8dp">
-            <TextView
-                android:id="@+id/logView"
+                android:id="@+id/footText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:typeface="monospace"
-                android:textSize="11sp"
-                android:lineSpacingExtra="2dp"
-                android:textColor="#C7D6F0" />
-        </ScrollView>
+                android:layout_marginTop="4dp"
+                android:text="日志：/sdcard/Android/data/com.mumutianlong.assistant/files/mumutianlong.log"
+                android:textSize="9sp"
+                android:textColor="@color/dim" />
+        </LinearLayout>
+
+        <!-- Log panel -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:orientation="vertical"
+            android:background="@drawable/bg_card"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="运行日志"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/text" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="每步 OCR 原文 / 判定理由 / 点击坐标 / 脚本步骤"
+                android:textSize="10sp"
+                android:textColor="@color/dim" />
+
+            <ScrollView
+                android:id="@+id/logScroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_log"
+                android:padding="10dp">
+                <TextView
+                    android:id="@+id/logView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:typeface="monospace"
+                    android:textSize="11sp"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/log_text" />
+            </ScrollView>
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

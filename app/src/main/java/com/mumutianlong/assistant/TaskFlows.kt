@@ -11,7 +11,12 @@ object TaskFlows {
     const val STALL_LIMIT = 10
     const val RETURN_AFTER_STALL = 8
     const val PHASE_TIMEOUT_MS = 120000L
+    /** The same target may be tapped again after this long (recovery taps must retry). */
+    const val SAME_TARGET_RETRY_MS = 6000L
+    /** Consecutive zero-line OCR frames before coordinate fallback takes over. */
+    const val SCRIPT_ZERO_OCR_FRAMES = 2
     const val PREF_TASKS = "enabled_tasks"
+    const val PREF_SCRIPT = "script_fallback"
 
     data class Task(
         val name: String,

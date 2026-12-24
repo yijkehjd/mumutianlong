@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var txtOcr: TextView
     private lateinit var txtInject: TextView
     private lateinit var taskContainer: LinearLayout
+    private lateinit var btnScript: android.widget.Button
 
     private val checks = ArrayList<CheckBox>()
     private val prefs by lazy { getSharedPreferences("assistant_state", MODE_PRIVATE) }
@@ -98,7 +99,15 @@ class MainActivity : Activity() {
         txtOcr = findViewById(R.id.txtOcr)
         txtInject = findViewById(R.id.txtInject)
         taskContainer = findViewById(R.id.taskContainer)
+        btnScript = findViewById(R.id.btnScript)
+        updateScriptButton()
 
+        findViewById<View>(R.id.btnScript).setOnClickListener {
+            val next = !scriptOn()
+            prefs.edit().putBoolean(TaskFlows.PREF_SCRIPT, next).apply()
+            updateScriptButton()
+            Engine.log("坐标脚本兜底已${if (next) "开启" else "关闭"}（下次「开始」生效）")
+        }
         findViewById<View>(R.id.btnStart).setOnClickListener {
             Engine.log("点击「开始」")
             RunnerService.start(this)
@@ -149,6 +158,14 @@ class MainActivity : Activity() {
         autoDiagnose()
     }
 
+    private fun scriptOn(): Boolean = prefs.getBoolean(TaskFlows.PREF_SCRIPT, true)
+
+    private fun updateScriptButton() {
+        val on = scriptOn()
+        btnScript.text = if (on) "脚本兜底 开" else "脚本兜底 关"
+        btnScript.setTextColor(getColor(if (on) R.color.accent else R.color.dim))
+    }
+
     private fun autoDiagnose() {
         Thread { Diagnostics.run(filesDir) { line -> Engine.log(line) } }.start()
     }
@@ -171,7 +188,7 @@ class MainActivity : Activity() {
                 text = "${t.name}    ×${t.limit}"
                 textSize = 11f
                 setTextColor(getColor(R.color.text))
-                buttonTintList = ColorStateList.valueOf(0xFF3B82F6.toInt())
+                buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
                 isChecked = saved.isEmpty() || saved.contains(t.name)
                 setPadding(dp(2), 0, 0, 0)
                 setOnCheckedChangeListener { _, _ -> saveChecks() }

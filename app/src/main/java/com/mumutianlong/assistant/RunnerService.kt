@@ -14,7 +14,17 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
 
-/** Foreground loop: screenshot -> OCR -> scene -> phase decision -> tap -> wait. */
+/** One tap request, produced either by Brain (OCR) or by ScriptFallback (coordinates). */
+private data class Pending(
+    val label: String,
+    val x: Int,
+    val y: Int,
+    val reason: String,
+    val completed: Boolean = false,
+    val nextPhase: Phase? = null
+)
+
+/** Foreground loop: screenshot -> boosted OCR -> scene/phase -> tap (or script) -> wait. */
 class RunnerService : Service() {
 
     companion object {
@@ -78,6 +88,9 @@ class RunnerService : Service() {
     private fun loop() {
         val ocr = OcrEngine()
         val ai = AiVisionClient(this)
+        val script = ScriptFallback()
+        val scriptEnabled = getSharedPreferences("assistant_state", Context.MODE_PRIVATE)
+            .getBoolean(TaskFlows.PREF_SCRIPT, true)
         var stall = 0
         var lastClickAt = 0L
         var lastAiAt = 0L
@@ -87,11 +100,14 @@ class RunnerService : Service() {
         var sameSignatureFrames = 0
         var lastSignature = 0L
         var lastCountLine = ""
+        var zeroOcrFrames = 0
+        var aiHinted = false
         var phase = Phase.LIST
         var phaseSince = SystemClock.elapsedRealtime()
         val done = HashMap<String, Int>()
         try {
-            Engine.log("=== 引擎启动（场景状态机 v4.4）===")
+            Engine.log("=== 引擎启动（v5.0 · 增强OCR + 坐标脚本兜底）===")
+            Engine.log("坐标脚本兜底：${if (scriptEnabled) "已开启" else "已关闭"}")
             try {
                 val ch = RootCommand.ensureChannel()
                 Engine.log("操作通道：$ch")
@@ -110,7 +126,8 @@ class RunnerService : Service() {
                 val bitmap = RootCommand.capture()
                 val w = bitmap.width
                 val h = bitmap.height
-                val lines = ocr.read(bitmap)
+                val outcome = ocr.readSmart(bitmap)
+                val lines = outcome.lines
                 val summary = lines.take(16).joinToString(" | ") { it.text }
                 Engine.lastOcr = summary
                 val scene = Brain.scene(lines, w, h)
@@ -119,7 +136,8 @@ class RunnerService : Service() {
                 if (fs.signature == lastSignature) sameSignatureFrames++ else sameSignatureFrames = 0
                 lastSignature = fs.signature
                 if (lines.isEmpty()) {
-                    Engine.log("本帧 OCR 无文字；${fs.summary()}；截图通道 ${RootCommand.shotChannel}")
+                    zeroOcrFrames++
+                    Engine.log("本帧 OCR 无文字（识别方式 ${outcome.variant}，原图 ${outcome.rawCount} 行）；${fs.summary()}；截图 ${RootCommand.shotChannel}")
                     if (fs.blank || sameSignatureFrames >= 4) {
                         blankFrames++
                         Engine.log("!! 画面疑似空白/冻结（连续 $blankFrames 帧，签名重复 $sameSignatureFrames 帧）")
@@ -133,9 +151,19 @@ class RunnerService : Service() {
                         blankFrames = 0
                         Engine.log("画面有内容但 OCR 无文字：可能是纯图形/艺术字界面")
                     }
+                    if (zeroOcrFrames == TaskFlows.SCRIPT_ZERO_OCR_FRAMES) {
+                        Engine.log(if (scriptEnabled) "!! OCR 连续 $zeroOcrFrames 帧无文字 → 启用坐标脚本兜底"
+                        else "!! OCR 连续 $zeroOcrFrames 帧无文字（脚本兜底已关闭，继续等待）")
+                    }
+                    if (zeroOcrFrames == 3 && !aiHinted) {
+                        aiHinted = true
+                        Engine.log("提示：可在「AI 设置」填入免费 glm-4v-flash 的 Key 启用视觉兜底")
+                    }
                 } else {
+                    zeroOcrFrames = 0
                     blankFrames = 0
-                    Engine.log("OCR ${lines.size} 行 [场景:$scene]：$summary")
+                    script.reset()
+                    Engine.log("OCR ${lines.size} 行 [场景:$scene] [识别:${outcome.variant}]：$summary")
                     val countLine = lines.filter {
                         TaskFlows.containsAny(it.text, TaskFlows.COUNT_WORDS)
                     }.take(8).joinToString(" | ") { it.text }
@@ -147,77 +175,115 @@ class RunnerService : Service() {
 
                 val idx = Engine.taskIndex
                 val task: TaskFlows.Task? = if (idx < enabled.size) enabled[idx] else null
+                val useScript = scriptEnabled && task != null &&
+                    zeroOcrFrames >= TaskFlows.SCRIPT_ZERO_OCR_FRAMES
                 Engine.status = if (task != null)
-                    "运行中：${task.name} (${idx + 1}/${enabled.size}) [${phase.label}/$scene]"
+                    "运行中：${task.name} (${idx + 1}/${enabled.size}) [${phase.label}/$scene]" +
+                        if (useScript) " [脚本兜底]" else ""
                 else "运行中：收尾 [$scene]"
 
-                val decision = Brain.decide(lines, w, h, task, phase)
                 val now0 = SystemClock.elapsedRealtime()
+                var pending: Pending? = null
 
-                if (decision == null) {
-                    stall++
-                    Engine.log("无可点击目标（连续 $stall 帧）")
-                } else {
-                    // Phase transition requested by the state machine.
-                    val next = decision.nextPhase
-                    if (next != null && next != phase) {
-                        phase = next
-                        phaseSince = now0
-                        Engine.phase = phase.name
-                        Engine.log("阶段 → ${phase.label}（${decision.reason}）")
-                    }
-                    // Card already stamped 已完成: skip this task entirely.
-                    if (decision.skip && task != null) {
-                        Engine.log("跳过「${task.name}」：${decision.reason}")
-                        Engine.taskIndex = idx + 1
-                        phase = Phase.LIST
-                        phaseSince = now0
-                        Engine.phase = phase.name
-                        stall = 0
-                    } else if (decision.wait) {
-                        stall = 0
-                        Engine.log("等待：${decision.reason}")
-                    } else if (decision.x > 0 && decision.y > 0) {
-                        stall = 0
-                        val key = "${decision.label}@${decision.x},${decision.y}"
-                        if (now0 - lastClickAt >= TaskFlows.CLICK_INTERVAL_MS && key != lastTap) {
-                            val jx = Random.nextInt(-4, 5)
-                            val jy = Random.nextInt(-4, 5)
-                            val x = (decision.x + jx).coerceIn(6, w - 6)
-                            val y = (decision.y + jy).coerceIn(6, h - 6)
-                            val r = RootCommand.tap(x, y)
-                            lastClickAt = now0
-                            lastTap = key
-                            Engine.lastAction = "点击(${x},${y}) ${decision.label} / ${decision.reason} / $r"
-                            Engine.log("→ ${Engine.lastAction}")
-                            if (decision.completed && task != null &&
-                                now0 - lastDoneAt >= 6000L
-                            ) {
-                                lastDoneAt = now0
-                                val n = (done[task.name] ?: 0) + 1
-                                done[task.name] = n
-                                Engine.log("任务「${task.name}」判定完成 $n/${task.limit}")
-                                if (n >= task.limit) {
-                                    Engine.taskIndex = idx + 1
-                                    Engine.log("→ 进入下一项：${if (idx + 1 < enabled.size) enabled[idx + 1].name else "全部完成"}")
-                                }
+                if (useScript) {
+                    // OCR is blind: replay the calibrated coordinate sequence.
+                    val t = task!!
+                    val st = script.next(t, w, h, now0)
+                    if (st != null) {
+                        if (st.finished) {
+                            val n = (done[t.name] ?: 0) + 1
+                            done[t.name] = n
+                            Engine.log("脚本完成「${t.name}」 $n/${t.limit}")
+                            if (n >= t.limit) {
+                                Engine.taskIndex = idx + 1
+                                Engine.log("→ 进入下一项：${if (idx + 1 < enabled.size) enabled[idx + 1].name else "全部完成"}")
+                                script.reset()
                             }
+                        }
+                        if (st.x > 0) {
+                            pending = Pending(st.label, st.x, st.y, st.reason)
+                            Engine.log("脚本步骤 ${script.round + 1}：${st.label} → (${st.x},${st.y}) ${st.reason}")
                         } else {
-                            Engine.log("节流中，暂不点击：${decision.label}")
+                            Engine.log("脚本等待：${st.reason}")
+                        }
+                    }
+                    stall = 0
+                } else {
+                    val decision = Brain.decide(lines, w, h, task, phase)
+                    if (decision == null) {
+                        stall++
+                        Engine.log("无可点击目标（连续 $stall 帧）")
+                    } else {
+                        val next = decision.nextPhase
+                        if (next != null && next != phase) {
+                            phase = next
+                            phaseSince = now0
+                            Engine.phase = phase.name
+                            Engine.log("阶段 → ${phase.label}（${decision.reason}）")
+                        }
+                        if (decision.skip && task != null) {
+                            Engine.log("跳过「${task.name}」：${decision.reason}")
+                            Engine.taskIndex = idx + 1
+                            phase = Phase.LIST
+                            phaseSince = now0
+                            Engine.phase = phase.name
+                            stall = 0
+                        } else if (decision.wait) {
+                            stall = 0
+                            Engine.log("等待：${decision.reason}")
+                        } else if (decision.x > 0 && decision.y > 0) {
+                            stall = 0
+                            pending = Pending(
+                                decision.label, decision.x, decision.y, decision.reason,
+                                decision.completed, null
+                            )
+                        } else {
+                            stall++
+                            Engine.log("决策无动作（连续 $stall 帧）：${decision.reason}")
+                        }
+                    }
+                }
+
+                val p = pending
+                if (p != null) {
+                    val key = "${p.label}@${p.x},${p.y}"
+                    val sameKey = key == lastTap
+                    val intervalOk = now0 - lastClickAt >= TaskFlows.CLICK_INTERVAL_MS
+                    // A recovery tap must be retried even if the target never changes.
+                    val retryOk = sameKey && now0 - lastClickAt >= TaskFlows.SAME_TARGET_RETRY_MS
+                    if (intervalOk && (!sameKey || retryOk)) {
+                        val jx = Random.nextInt(-4, 5)
+                        val jy = Random.nextInt(-4, 5)
+                        val x = (p.x + jx).coerceIn(6, w - 6)
+                        val y = (p.y + jy).coerceIn(6, h - 6)
+                        val r = RootCommand.tap(x, y)
+                        lastClickAt = now0
+                        lastTap = key
+                        Engine.lastAction = "点击(${x},${y}) ${p.label} / ${p.reason} / $r"
+                        Engine.log("→ ${Engine.lastAction}")
+                        if (p.completed && task != null && now0 - lastDoneAt >= 6000L) {
+                            lastDoneAt = now0
+                            val n = (done[task.name] ?: 0) + 1
+                            done[task.name] = n
+                            Engine.log("任务「${task.name}」判定完成 $n/${task.limit}")
+                            if (n >= task.limit) {
+                                Engine.taskIndex = idx + 1
+                                Engine.log("→ 进入下一项：${if (idx + 1 < enabled.size) enabled[idx + 1].name else "全部完成"}")
+                            }
                         }
                     } else {
-                        stall++
-                        Engine.log("决策无动作（连续 $stall 帧）：${decision.reason}")
+                        Engine.log("节流中，暂不点击：${p.label}" +
+                            if (sameKey) "（同目标 ${TaskFlows.SAME_TARGET_RETRY_MS}ms 后允许重试）" else "")
                     }
                 }
 
                 // Field task: one round is a timeout, then return and start the next attempt.
-                if (task != null && task.fieldTimeoutMs > 0L && phase == Phase.FIELD &&
+                if (!useScript && task != null && task.fieldTimeoutMs > 0L && phase == Phase.FIELD &&
                     now0 - phaseSince >= task.fieldTimeoutMs
                 ) {
-                    val p = UiCalibration.returnActivity(w, h)
-                    val r = RootCommand.tap(p.first, p.second)
-                    Engine.log("→ 野外一轮结束，返回活动列表(${p.first},${p.second}) $r")
+                    val pt = UiCalibration.returnActivity(w, h)
+                    val r = RootCommand.tap(pt.first, pt.second)
+                    Engine.log("→ 野外一轮结束，返回活动列表(${pt.first},${pt.second}) $r")
                     val n = (done[task.name] ?: 0) + 1
                     done[task.name] = n
                     Engine.log("任务「${task.name}」完成 $n/${task.limit}（野外一轮超时）")
@@ -228,28 +294,29 @@ class RunnerService : Service() {
                     stall = 0
                 }
 
-                // A phase stuck too long: fall back to returning to the activity page.
-                if (phase != Phase.LIST && now0 - phaseSince >= TaskFlows.PHASE_TIMEOUT_MS) {
+                if (!useScript && phase != Phase.LIST &&
+                    now0 - phaseSince >= TaskFlows.PHASE_TIMEOUT_MS
+                ) {
                     Engine.log("!! 阶段 ${phase.label} 超时，强制返回列表")
                     phase = Phase.RETURN
                     phaseSince = now0
                     Engine.phase = phase.name
                 }
 
-                // Stuck on an unknown screen: go back to the activity page.
-                if (stall >= TaskFlows.RETURN_AFTER_STALL && scene != Scenes.LIST) {
-                    val p = UiCalibration.returnActivity(w, h)
-                    val r = RootCommand.tap(p.first, p.second)
-                    Engine.log("→ 长时间无目标，返回活动列表(${p.first},${p.second}) $r")
+                if (!useScript && stall >= TaskFlows.RETURN_AFTER_STALL && scene != Scenes.LIST) {
+                    val pt = UiCalibration.returnActivity(w, h)
+                    val r = RootCommand.tap(pt.first, pt.second)
+                    Engine.log("→ 长时间无目标，返回活动列表(${pt.first},${pt.second}) $r")
                     phase = Phase.LIST
                     phaseSince = now0
                     Engine.phase = phase.name
                     stall = 0
                 }
 
-                // Optional free vision fallback, only when local rules are stuck.
+                // Optional free vision fallback: also fires when OCR is blind.
                 val now = SystemClock.elapsedRealtime()
-                if (stall >= 3 && ai.available() && ai.throttleOk() &&
+                val needAi = stall >= 3 || zeroOcrFrames >= 3
+                if (needAi && ai.available() && ai.throttleOk() &&
                     now - lastAiAt >= TaskFlows.AI_MIN_INTERVAL_MS && phase != Phase.FIELD
                 ) {
                     lastAiAt = now
@@ -275,7 +342,7 @@ class RunnerService : Service() {
                         Engine.log("→ AI 兜底点击(${x},${y}) $r")
                         stall = 0
                     } else {
-                        Engine.log("AI 兜底未给出可靠目标，降级为等待")
+                        Engine.log("AI 兜底未给出可靠目标，降级为等待/脚本")
                     }
                 }
                 bitmap.recycle()

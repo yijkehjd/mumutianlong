@@ -21,7 +21,7 @@ object Diagnostics {
         Engine.diagRoot = 0; Engine.diagCapture = 0
         Engine.diagOcr = 0; Engine.diagInject = 0
         Engine.diagMessage = "正在检测环境…"
-        emit("=== 自动环境诊断开始（v4.1：截图通道与 OCR 模型分别验证）===")
+        emit("=== 自动环境诊断开始（v5.0：增强 OCR + 坐标脚本兜底）===")
 
         // 1. Root channel, with automatic fallback
         try {
@@ -100,13 +100,14 @@ object Diagnostics {
             if (bmp == null) {
                 emit("      真实帧 OCR：跳过（无截图）")
             } else {
-                val lines = ocr.read(bmp)
+                val out = ocr.readSmart(bmp)
+                val lines = out.lines
                 val tail = if (lines.isNotEmpty()) {
                     " → " + lines.take(8).joinToString(" | ") { it.text }
                 } else {
-                    "（若模型自检 OK 而真实帧 0 行，说明截图内容为空/冻结）"
+                    "（增强识别仍为 0 行：游戏字体为描边/艺术字，引擎将启用坐标脚本兜底）"
                 }
-                emit("      真实帧 OCR：${lines.size} 行$tail")
+                emit("      真实帧 OCR：${lines.size} 行 [${out.variant}]，原图 ${out.rawCount} 行$tail")
             }
         } catch (e: Exception) {
             Engine.diagOcr = 2
