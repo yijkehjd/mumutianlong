@@ -89,8 +89,7 @@
                 android:textSize="12sp"
                 android:minHeight="0dp"
                 android:minWidth="0dp"
-                android:stateListAnimator="@null"
-                android:allCaps="false" />
+                android:stateListAnimator="@null" />
 
             <Button
                 android:id="@+id/btnStop"
@@ -104,8 +103,7 @@
                 android:textSize="12sp"
                 android:minHeight="0dp"
                 android:minWidth="0dp"
-                android:stateListAnimator="@null"
-                android:allCaps="false" />
+                android:stateListAnimator="@null" />
         </LinearLayout>
 
         <LinearLayout
