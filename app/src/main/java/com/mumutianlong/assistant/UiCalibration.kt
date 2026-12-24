@@ -6,9 +6,12 @@ package com.mumutianlong.assistant
  *
  * Source #1: 「活动 / 日常活动」列表 (831x469 JPG, uniformly scaled from
  * 1280x720 by ~0.65; converted back with factor 1.538).
+ * Source #2: 「夺宝马贼(多倍)」点参加后的野外主界面 (851x470 JPG,
+ * converted back with 1.504 on x / 1.532 on y).
  */
 object UiCalibration {
 
+    // ── 活动列表页 ────────────────────────────────────────────────
     /** Left card area starts around x=130/1280. */
     const val LIST_LEFT = 0.10f
     /** Right detail panel begins around x=815/1280; buttons in it must never be tapped. */
@@ -31,6 +34,27 @@ object UiCalibration {
         0.309f to 0.740f, 0.583f to 0.740f
     )
 
+    // ── 野外主界面（马贼参加后）────────────────────────────────────
+    /** Bottom chat / dpad area starts around y=367/470. */
+    const val CHAT_TOP = 0.78f
+    /** Left quest-tracker column ends around x=238/851. */
+    const val TRACK_RIGHT = 0.28f
+    /** Right skill / bag column starts around x=660/851. */
+    const val SKILL_LEFT = 0.775f
+    /** Top icon row (活动/商城/排行榜/小地图) ends around y=75/470. */
+    const val TOP_ROW_BOTTOM = 0.16f
+    const val TOP_ROW_LEFT = 0.55f
+
+    /** Center reward dialog measured at x 518..665 / y 176..368 (851x470). */
+    const val DIALOG_LEFT = 0.609f
+    const val DIALOG_RIGHT = 0.781f
+    const val DIALOG_TOP = 0.374f
+    const val DIALOG_BOTTOM = 0.783f
+    /** The circular "X" has no OCR text; tap it by coordinate. */
+    val DIALOG_CLOSE: Pair<Float, Float> = 0.770f to 0.400f
+    /** Top 「活动」icon: returns from the field to the activity page. */
+    val RETURN_ACTIVITY: Pair<Float, Float> = 0.731f to 0.128f
+
     fun columnOf(cx: Int, width: Int): Int = when {
         cx < width * LIST_LEFT -> -1
         cx < width * COLUMN_SPLIT -> 0
@@ -51,5 +75,17 @@ object UiCalibration {
         }
         val p = best ?: return null
         return (p.first * width).toInt() to (p.second * height).toInt()
+    }
+
+    fun dialogClose(width: Int, height: Int): Pair<Int, Int> =
+        (DIALOG_CLOSE.first * width).toInt() to (DIALOG_CLOSE.second * height).toInt()
+
+    fun returnActivity(width: Int, height: Int): Pair<Int, Int> =
+        (RETURN_ACTIVITY.first * width).toInt() to (RETURN_ACTIVITY.second * height).toInt()
+
+    fun inDialog(cx: Int, cy: Int, width: Int, height: Int): Boolean {
+        val fx = cx.toFloat() / width
+        val fy = cy.toFloat() / height
+        return fx >= DIALOG_LEFT && fx <= DIALOG_RIGHT && fy >= DIALOG_TOP && fy <= DIALOG_BOTTOM
     }
 }

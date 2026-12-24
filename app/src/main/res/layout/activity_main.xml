@@ -50,7 +50,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="多通道引擎 · v4.2 · 1280×720"
+                android:text="场景识别引擎 · v4.3 · 1280×720"
                 android:textSize="10sp"
                 android:textColor="@color/dim" />
 

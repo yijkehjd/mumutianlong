@@ -87,6 +87,7 @@ class RunnerService : Service() {
         var sameSignatureFrames = 0
         var lastSignature = 0L
         var lastCountLine = ""
+        var fieldSince = 0L
         val done = HashMap<String, Int>()
         try {
             Engine.log("=== 引擎启动 ===")
@@ -110,6 +111,8 @@ class RunnerService : Service() {
                 val lines = ocr.read(bitmap)
                 val summary = lines.take(16).joinToString(" | ") { it.text }
                 Engine.lastOcr = summary
+                val scene = Brain.scene(lines, w, h)
+                Engine.scene = scene
                 val fs = RootCommand.stats(bitmap)
                 if (fs.signature == lastSignature) sameSignatureFrames++ else sameSignatureFrames = 0
                 lastSignature = fs.signature
@@ -130,7 +133,7 @@ class RunnerService : Service() {
                     }
                 } else {
                     blankFrames = 0
-                    Engine.log("OCR ${lines.size} 行：$summary")
+                    Engine.log("OCR ${lines.size} 行 [场景:$scene]：$summary")
                     val countLine = lines.filter {
                         TaskFlows.containsAny(it.text, TaskFlows.COUNT_WORDS)
                     }.take(8).joinToString(" | ") { it.text }
@@ -142,10 +145,14 @@ class RunnerService : Service() {
 
                 val idx = Engine.taskIndex
                 val task: TaskFlows.Task? = if (idx < enabled.size) enabled[idx] else null
-                Engine.status = if (task != null) "运行中：${task.name} (${idx + 1}/${enabled.size}) [${task.tab}]" else "运行中：收尾"
+                Engine.status = if (task != null) "运行中：${task.name} (${idx + 1}/${enabled.size}) [$scene]" else "运行中：收尾 [$scene]"
                 val decision = Brain.decide(lines, w, h, task)
 
-                if (decision != null && decision.x > 0 && decision.y > 0) {
+                if (decision != null && decision.wait && decision.x == 0) {
+                    // Game is auto-pathing / auto-fighting: never tap, never call the AI fallback.
+                    stall = 0
+                    Engine.log("等待：${decision.reason}")
+                } else if (decision != null && decision.x > 0 && decision.y > 0) {
                     stall = 0
                     val now = SystemClock.elapsedRealtime()
                     val key = "${decision.label}@${decision.x},${decision.y}"
@@ -187,6 +194,37 @@ class RunnerService : Service() {
                         stall++
                         Engine.log("无可点击目标（连续 $stall 帧）")
                     }
+                }
+
+                // Field mode: the game walks itself. After one round, tap the top
+                // 「活动」icon to return to the list and start the next attempt.
+                if (task != null && task.fieldTimeoutMs > 0L) {
+                    val inField = scene == "野外寻路" || scene == "副本战斗" || scene == "异常弹窗"
+                    if (inField) {
+                        val t = SystemClock.elapsedRealtime()
+                        if (fieldSince == 0L) fieldSince = t
+                        if (t - fieldSince >= task.fieldTimeoutMs) {
+                            val p = UiCalibration.returnActivity(w, h)
+                            val r = RootCommand.tap(p.first, p.second)
+                            Engine.log("→ 野外一轮结束，返回活动列表(${p.first},${p.second}) $r")
+                            fieldSince = 0L
+                            val n = (done[task.name] ?: 0) + 1
+                            done[task.name] = n
+                            Engine.log("任务「${task.name}」完成 $n/${task.limit}（野外一轮超时）")
+                            if (n >= task.limit) Engine.taskIndex = idx + 1
+                            stall = 0
+                        }
+                    } else if (scene == "活动列表") {
+                        fieldSince = 0L
+                    }
+                }
+
+                // Stuck on an unknown screen: go back to the activity page.
+                if (stall >= TaskFlows.RETURN_AFTER_STALL && scene != "活动列表") {
+                    val p = UiCalibration.returnActivity(w, h)
+                    val r = RootCommand.tap(p.first, p.second)
+                    Engine.log("→ 长时间无目标，返回活动列表(${p.first},${p.second}) $r")
+                    stall = 0
                 }
 
                 // Optional free vision fallback, only when local rules are stuck.

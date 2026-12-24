@@ -13,6 +13,7 @@ object Engine {
     @Volatile var taskIndex = 0
     @Volatile var lastOcr = ""
     @Volatile var lastAction = ""
+    @Volatile var scene = "未知界面"
 
     // Diagnostics: 0 = not tested, 1 = pass, 2 = fail
     @Volatile var diagRoot = 0
