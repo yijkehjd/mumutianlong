@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  *
  * The game uses custom TTF art fonts (FZLTH/STXINGKA), so ML Kit reads ZERO lines
  * on every real frame. Icons, however, are fixed bitmaps on each activity card.
- * We cut 13 exact icons from captured frames (assets/icons/*.png, 24x24 grayscale)
+ * We cut 13 exact icons from captured frames (assets/icons, 24x24 grayscale)
  * and locate them with normalized cross-correlation while the list scrolls.
  *
  * This is the ONLY way the engine knows WHICH card is on screen.
