@@ -3,15 +3,12 @@ package com.mumutianlong.assistant
 import kotlin.math.abs
 
 /**
- * Picks one safe tap target from the OCR lines. No hidden state, every decision is logged.
+ * Scene recognition + phased state machine, calibrated from 7 real screenshots.
  *
- * Calibrated from two real screenshots:
- *  #1 「活动 / 日常活动」: 2-column x 4-row card grid on the left, read-only detail
- *     panel on the right, activity bar at the bottom.
- *  #2 「夺宝马贼」参加后: the game teleports into the OPEN WORLD (长白山 1线),
- *     walks itself (「取消跟随」), shows a quest tracker on the left, a chat box at
- *     the bottom, a skill column on the right, and often a center reward dialog
- *     whose close "X" has NO text -> must be tapped by calibrated coordinate.
+ * Screens seen so far: 活动/日常活动 list, 活动/特别活动 list (with 红色「已完成」
+ * stamps and 金色「参加」), NPC 田宇 dialog, 组队 page, 长白山/苏州 open world,
+ * and a center reward dialog. Each of the three page/dialog types has its own
+ * close-X coordinate - they are NOT interchangeable.
  */
 object Brain {
     data class Decision(
@@ -20,8 +17,12 @@ object Brain {
         val y: Int,
         val reason: String,
         val completed: Boolean = false,
-        /** True = the game is doing the work (auto-path / auto-combat); do nothing, no AI fallback. */
-        val wait: Boolean = false
+        /** True = the game is doing the work; no tap, no AI fallback. */
+        val wait: Boolean = false,
+        val nextPhase: Phase? = null,
+        /** Finished before we started (red 已完成 stamp): jump to the next task. */
+        val skip: Boolean = false,
+        val scene: String = Scenes.UNKNOWN
     )
 
     private fun join(lines: List<TextLine>): String {
@@ -30,7 +31,6 @@ object Brain {
         return sb.toString()
     }
 
-    /** Text that is safe to consider as a tap target. HUD / chat / skills are excluded. */
     private fun usable(lines: List<TextLine>, width: Int, height: Int): List<TextLine> {
         val out = ArrayList<TextLine>()
         for (l in lines) {
@@ -38,7 +38,6 @@ object Brain {
             val fy = l.cy.toFloat() / height
             if (fy < 0.035f || fy > 0.97f) continue
             if (TaskFlows.containsAny(l.text, TaskFlows.FORBIDDEN_WORDS)) continue
-            // Bottom chat box + dpad, right skill column, top icon row.
             if (fy > UiCalibration.CHAT_TOP && fx > UiCalibration.TRACK_RIGHT) continue
             if (fx > UiCalibration.SKILL_LEFT) continue
             if (fy < UiCalibration.TOP_ROW_BOTTOM && fx > UiCalibration.TOP_ROW_LEFT) continue
@@ -47,8 +46,20 @@ object Brain {
         return out
     }
 
+    private fun cardArea(clean: List<TextLine>, width: Int, height: Int): List<TextLine> {
+        val out = ArrayList<TextLine>()
+        for (l in clean) {
+            if (l.cx >= width * UiCalibration.LIST_LEFT &&
+                l.cx < width * UiCalibration.DETAIL_LEFT &&
+                l.cy >= height * UiCalibration.CARD_TOP &&
+                l.cy < height * UiCalibration.ACTIVE_BAR_TOP
+            ) out.add(l)
+        }
+        return out
+    }
+
     /** A center reward dialog is only trusted when its unique wording sits in the dialog rect. */
-    private fun hasDialog(lines: List<TextLine>, width: Int, height: Int): Boolean {
+    private fun hasRewardDialog(lines: List<TextLine>, width: Int, height: Int): Boolean {
         for (l in lines) {
             if (!TaskFlows.containsAny(l.text, TaskFlows.DIALOG_WORDS)) continue
             val fx = l.cx.toFloat() / width
@@ -58,38 +69,33 @@ object Brain {
         return false
     }
 
-    private fun isField(raw: String): Boolean =
-        TaskFlows.containsAny(raw, TaskFlows.AUTO_PATH_WORDS) ||
-            TaskFlows.countAny(raw, TaskFlows.TRACK_WORDS) >= 2
-
-    private fun isList(raw: String): Boolean {
-        if (TaskFlows.containsAny(raw, TaskFlows.LIST_TAB_WORDS)) return true
-        var hits = 0
-        for (t in TaskFlows.ALL) if (TaskFlows.containsAny(raw, t.aliases)) hits++
-        return hits >= 3
-    }
-
-    /** Human-readable scene name for the UI and the calibration log. */
     fun scene(lines: List<TextLine>, width: Int, height: Int): String {
         val raw = join(lines)
         return when {
-            hasDialog(lines, width, height) -> "异常弹窗"
-            TaskFlows.containsAny(raw, TaskFlows.POPUP_WORDS) -> "异常提示"
-            TaskFlows.containsAny(raw, TaskFlows.COMPLETE_WORDS) -> "结算奖励"
-            TaskFlows.containsAny(raw, TaskFlows.FAIL_WORDS) -> "失败/次数用尽"
-            TaskFlows.containsAny(raw, TaskFlows.BATTLE_WORDS) -> "副本战斗"
-            isField(raw) -> "野外寻路"
-            isList(raw) -> "活动列表"
-            else -> "未知界面"
+            hasRewardDialog(lines, width, height) -> Scenes.REWARD
+            TaskFlows.containsAny(raw, TaskFlows.NPC_WORDS) -> Scenes.NPC
+            TaskFlows.countAny(raw, TaskFlows.TEAM_WORDS) >= 2 -> Scenes.TEAM
+            TaskFlows.countAny(raw, TaskFlows.PAGE_WORDS) >= 2 ||
+                TaskFlows.containsAny(raw, TaskFlows.LIST_TAB_WORDS) -> Scenes.LIST
+            TaskFlows.containsAny(raw, TaskFlows.POPUP_WORDS) -> Scenes.POPUP
+            TaskFlows.containsAny(raw, TaskFlows.COMPLETE_WORDS) -> Scenes.SETTLEMENT
+            TaskFlows.containsAny(raw, TaskFlows.BATTLE_WORDS) -> Scenes.BATTLE
+            TaskFlows.containsAny(raw, TaskFlows.AUTO_PATH_WORDS) ||
+                TaskFlows.countAny(raw, TaskFlows.TRACK_WORDS) >= 2 -> Scenes.FIELD
+            else -> Scenes.UNKNOWN
         }
     }
 
     fun decide(
-        lines: List<TextLine>, width: Int, height: Int, current: TaskFlows.Task?
+        lines: List<TextLine>, width: Int, height: Int,
+        current: TaskFlows.Task?, phase: Phase
     ): Decision? {
         val clean = usable(lines, width, height)
+        val cards = cardArea(clean, width, height)
         val rawText = join(lines)
         val text = join(clean)
+        val sc = scene(lines, width, height)
+        val tab = current?.tab ?: "日常活动"
 
         fun find(words: List<String>, pool: List<TextLine> = clean): TextLine? {
             for (word in words) {
@@ -98,101 +104,170 @@ object Brain {
             return null
         }
 
-        fun make(l: TextLine, reason: String, completed: Boolean = false): Decision = Decision(
-            l.text,
-            l.cx.coerceIn(8, width - 8),
-            l.cy.coerceIn(8, height - 8),
-            reason,
-            completed
-        )
+        fun make(l: TextLine, reason: String, completed: Boolean = false, next: Phase? = null): Decision =
+            Decision(l.text, l.cx.coerceIn(8, width - 8), l.cy.coerceIn(8, height - 8),
+                reason, completed, false, next, false, sc)
 
-        // 1. Center reward dialog: the "X" has no OCR text -> coordinate fallback.
-        if (hasDialog(lines, width, height)) {
+        fun coord(p: Pair<Int, Int>, label: String, reason: String,
+                  next: Phase? = null, completed: Boolean = false): Decision =
+            Decision(label, p.first.coerceIn(8, width - 8), p.second.coerceIn(8, height - 8),
+                reason, completed, false, next, false, sc)
+
+        fun wait(reason: String, next: Phase? = null): Decision =
+            Decision("等待", 0, 0, reason, false, true, next, false, sc)
+
+        fun go(next: Phase, reason: String): Decision =
+            Decision("阶段跳转", 0, 0, reason, false, true, next, false, sc)
+
+        // ── Global overrides (apply in every phase) ──────────────────
+        if (sc == Scenes.REWARD) {
             val inDialog = clean.filter { UiCalibration.inDialog(it.cx, it.cy, width, height) }
             val close = find(TaskFlows.DIALOG_CLOSE_WORDS, inDialog)
-            if (close != null) return make(close, "异常弹窗关闭（文字按钮）")
-            val p = UiCalibration.dialogClose(width, height)
-            return Decision(
-                "[坐标]关闭弹窗",
-                p.first.coerceIn(8, width - 8),
-                p.second.coerceIn(8, height - 8),
-                "弹窗关闭按钮无文字，按实测坐标关闭"
-            )
+            if (close != null) return make(close, "奖励弹窗关闭（文字按钮）")
+            val p = UiCalibration.closeFor(Scenes.REWARD, width, height)
+            if (p != null) return coord(p, "[坐标]关闭弹窗", "奖励弹窗 X 无文字，按弹窗专用坐标关闭")
         }
-
-        // 2. Text-based abnormal popups.
-        if (TaskFlows.containsAny(rawText, TaskFlows.POPUP_WORDS)) {
+        if (sc == Scenes.POPUP) {
             val l = find(listOf("关闭", "确定", "取消", "重新连接", "返回"))
-            if (l != null) return make(l, "异常弹窗关闭")
+            if (l != null) return make(l, "异常提示关闭")
+            val p = UiCalibration.closeFor(sc, width, height)
+            if (p != null) return coord(p, "[坐标]关闭提示", "异常提示按场景坐标关闭")
         }
-
-        // 3. Settlement / completion evidence.
-        if (TaskFlows.containsAny(text, TaskFlows.COMPLETE_WORDS)) {
+        if (sc == Scenes.SETTLEMENT || TaskFlows.containsAny(text, TaskFlows.COMPLETE_WORDS)) {
             val l = find(TaskFlows.CONFIRM_WORDS)
-            if (l != null) return make(l, "通关结算", true)
-            return Decision("结算等待", 0, 0, "识别到通关但无可点按钮", true, true)
+            if (l != null) return make(l, "通关结算领奖", true, Phase.RETURN)
+            return Decision("结算等待", 0, 0, "识别到通关但无可点按钮", true, true,
+                Phase.RETURN, false, sc)
         }
-
-        // 4. Failure or exhausted attempts: close and move on.
         if (TaskFlows.containsAny(text, TaskFlows.FAIL_WORDS)) {
             val l = find(TaskFlows.CONFIRM_WORDS)
-            if (l != null) return make(l, "失败或次数用尽", true)
+            if (l != null) return make(l, "失败或次数用尽", true, Phase.RETURN)
         }
-
-        // 5. Battle: only enable the game's own auto combat, never cast skills ourselves.
-        if (TaskFlows.containsAny(text, TaskFlows.BATTLE_WORDS)) {
+        if (sc == Scenes.BATTLE) {
             if (!text.contains("托管中") && !text.contains("自动战斗中")) {
                 val l = find(TaskFlows.AUTO_WORDS)
-                if (l != null) return make(l, "开启自动战斗")
+                if (l != null) return make(l, "开启自动战斗", false, Phase.BATTLE)
             }
-            return Decision("战斗等待", 0, 0, "游戏自动战斗中，交给游戏自己打", false, true)
+            return wait("游戏自动战斗中，交给游戏自己打", Phase.BATTLE)
         }
 
-        // 6. Open world / auto path: absolutely no taps, no AI fallback.
-        //    Quest tracker text like 「前往长白山…」 contains 前往 (an entry keyword),
-        //    so this MUST come before any grid / generic matching.
-        if (isField(rawText)) {
-            return Decision("等待自动寻路", 0, 0, "游戏自动寻路/跟随中，交给游戏自己跑", false, true)
-        }
+        // ── Phase dispatch ──────────────────────────────────────────
+        val task = current
+        if (task == null) return wait("任务队列已跑完")
 
-        // Only the left card grid may contain tappable task buttons.
-        val grid = ArrayList<TextLine>()
-        for (l in clean) {
-            if (l.cx >= width * UiCalibration.LIST_LEFT &&
-                l.cx < width * UiCalibration.DETAIL_LEFT &&
-                l.cy < height * UiCalibration.ACTIVE_BAR_TOP
-            ) grid.add(l)
-        }
-
-        // 7. Prefer the button in the same card column/row as the current task title.
-        if (current != null) {
-            var title: TextLine? = null
-            for (l in grid) {
-                if (TaskFlows.containsAny(l.text, current.aliases)) { title = l; break }
-            }
-            val t = title
-            if (t != null) {
-                val col = UiCalibration.columnOf(t.cx, width)
-                var best: TextLine? = null
-                var bestDelta = Float.MAX_VALUE
-                for (l in grid) {
-                    if (!TaskFlows.containsAny(l.text, TaskFlows.ENTRY_WORDS)) continue
-                    if (UiCalibration.columnOf(l.cx, width) != col) continue
-                    val delta = abs(l.cy - t.cy).toFloat()
-                    // Real row height is ~0.16*height; 0.11 keeps matches inside one row.
-                    if (delta < height * 0.11f && delta < bestDelta && l.cx >= t.box.left) {
-                        best = l; bestDelta = delta
+        return when (phase) {
+            Phase.LIST -> {
+                if (sc != Scenes.LIST) {
+                    coord(UiCalibration.returnActivity(width, height), "[坐标]返回活动",
+                        "不在活动页，点顶部「活动」返回", Phase.LIST)
+                } else {
+                    val onRightTab = cards.any { l ->
+                        TaskFlows.ALL.any { t -> t.tab == tab && TaskFlows.containsAny(l.text, t.aliases) }
+                    }
+                    if (onRightTab) go(Phase.CARD, "已在 ${tab} 页，开始定位卡片")
+                    else {
+                        val p = UiCalibration.tabCenter(tab, width, height)
+                        if (p != null) coord(p, "[坐标]切标签", "切换到「$tab」标签页", Phase.CARD)
+                        else go(Phase.CARD, "无标签坐标，直接尝试定位卡片")
                     }
                 }
-                if (best != null) return make(best, "当前任务同行按钮(${current.name}, 列$col)")
+            }
+
+            Phase.CARD -> {
+                if (sc != Scenes.LIST) {
+                    coord(UiCalibration.returnActivity(width, height), "[坐标]返回活动",
+                        "卡片阶段却不在活动页，返回", Phase.LIST)
+                } else {
+                    var title: TextLine? = null
+                    for (l in cards) {
+                        if (TaskFlows.containsAny(l.text, task.aliases)) { title = l; break }
+                    }
+                    val t = title
+                    if (t == null) {
+                        val p = UiCalibration.tabCenter(tab, width, height)
+                        if (p != null) coord(p, "[坐标]切标签", "卡片区未见「${task.name}」，切回「$tab」", Phase.CARD)
+                        else go(Phase.LIST, "找不到任务卡片，回到列表阶段")
+                    } else {
+                        val col = UiCalibration.columnOf(t.cx, width, tab)
+                        val near = cards.filter {
+                            UiCalibration.columnOf(it.cx, width, tab) == col &&
+                                abs(it.cy - t.cy).toFloat() < height * 0.11f
+                        }
+                        val stamped = near.any { TaskFlows.containsAny(it.text, TaskFlows.DONE_WORDS) }
+                        if (stamped) {
+                            Decision("[跳过]${task.name}", 0, 0,
+                                "卡片盖「已完成」红章，跳过本项", false, true,
+                                Phase.RETURN, true, sc)
+                        } else {
+                            var best: TextLine? = null
+                            var bestDelta = Float.MAX_VALUE
+                            for (l in near) {
+                                if (!TaskFlows.containsAny(l.text, TaskFlows.ENTRY_WORDS)) continue
+                                val d = abs(l.cy - t.cy).toFloat()
+                                if (d < bestDelta && l.cx >= t.box.left) { best = l; bestDelta = d }
+                            }
+                            val b = best
+                            if (b != null) {
+                                val next = when {
+                                    task.dialogAccept -> Phase.ACCEPT
+                                    task.fieldTimeoutMs > 0 -> Phase.FIELD
+                                    else -> Phase.BATTLE
+                                }
+                                make(b, "当前任务同行参加(${task.name}, 列$col)", false, next)
+                            } else {
+                                val p = UiCalibration.nearestJoin(t.cx, t.cy, width, height)
+                                if (p != null) coord(p, "[坐标]参加", "OCR 未读到参加按钮，按卡片网格兜底",
+                                    if (task.dialogAccept) Phase.ACCEPT else Phase.FIELD)
+                                else wait("卡片无参加按钮（可能已完成或需滚动）", Phase.RETURN)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Phase.ACCEPT -> {
+                when (sc) {
+                    Scenes.NPC -> {
+                        val l = find(TaskFlows.ACCEPT_WORDS)
+                        if (l != null) make(l, "接取每日任务", false, Phase.FIELD)
+                        else coord(UiCalibration.acceptDaily(width, height), "[坐标]领取每日任务",
+                            "NPC 对话按钮按坐标兜底", Phase.FIELD)
+                    }
+                    Scenes.FIELD -> go(Phase.FIELD, "已接取任务，进入野外自动")
+                    Scenes.LIST -> go(Phase.CARD, "接取阶段回到列表，重新定位卡片")
+                    else -> wait("等待 NPC 对话或自动寻路出现", Phase.FIELD)
+                }
+            }
+
+            Phase.FIELD -> {
+                when (sc) {
+                    Scenes.BATTLE -> go(Phase.BATTLE, "野外进入战斗")
+                    Scenes.LIST -> go(Phase.CARD, "自动寻路结束回到活动页")
+                    Scenes.NPC -> go(Phase.ACCEPT, "野外出现 NPC 对话")
+                    else -> wait("游戏自动寻路/跟随中，交给游戏自己跑")
+                }
+            }
+
+            Phase.BATTLE -> {
+                when (sc) {
+                    Scenes.BATTLE -> wait("游戏自动战斗中，交给游戏自己打")
+                    Scenes.SETTLEMENT -> go(Phase.SETTLEMENT, "战斗结束进入结算")
+                    Scenes.LIST -> go(Phase.CARD, "战斗后回到活动页")
+                    else -> go(Phase.FIELD, "战斗画面消失，回到野外等待")
+                }
+            }
+
+            Phase.SETTLEMENT -> {
+                // Usually handled by the global settlement override above.
+                if (sc == Scenes.LIST) go(Phase.CARD, "结算完成已在活动页")
+                else wait("等待结算领奖按钮出现")
+            }
+
+            Phase.RETURN -> {
+                if (sc == Scenes.LIST) go(Phase.CARD, "已在活动页，继续下一项")
+                else coord(UiCalibration.returnActivity(width, height), "[坐标]返回活动",
+                    "点顶部「活动」返回列表", Phase.LIST)
             }
         }
-
-        // 8. Generic entry / confirm buttons. Entry is grid-only to avoid detail-panel text.
-        val entry = find(TaskFlows.ENTRY_WORDS, grid)
-        if (entry != null) return make(entry, "通用入口按钮（卡片区）")
-        val confirm = find(TaskFlows.CONFIRM_WORDS)
-        if (confirm != null) return make(confirm, "通用确认按钮")
-        return null
     }
 }

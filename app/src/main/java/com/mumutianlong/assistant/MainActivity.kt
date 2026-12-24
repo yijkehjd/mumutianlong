@@ -42,7 +42,7 @@ class MainActivity : Activity() {
         override fun run() {
             statusText.text = "${Engine.status}  |  ${Engine.lastAction.ifBlank { "尚无动作" }}"
             diagText.text = Engine.diagMessage
-            channelText.text = "注入 ${RootCommand.channel} / 截图 ${RootCommand.shotChannel} / ${Engine.scene}"
+            channelText.text = "${Engine.scene} · ${Phase.from(Engine.phase).label} · 注入 ${RootCommand.channel} / 截图 ${RootCommand.shotChannel}"
             badge.text = when {
                 Engine.running -> "● 运行中"
                 Engine.diagInject == 2 -> "● 环境异常"
