@@ -132,13 +132,13 @@ object UiCalibration {
     const val PAGE_CLOSE_X = 1215
     const val PAGE_CLOSE_Y = 95
 
-    /** 两列卡片左上角图标框起点（75×75）；行距 100px，所有滚动帧实测一致。 */
+    /** 两列卡片左上角图标框起点（75×75）；行距 112px，实机金色像素带实测。 */
     val ICON_COL_X: List<Int> = listOf(155, 480)
-    val ICON_ROW_Y: List<Int> = listOf(135, 235, 335, 435)
+    val ICON_ROW_Y: List<Int> = listOf(125, 237, 349, 461)
 
-    /** 「参加」/「已完成」红章中心：左列 400，右列 735；行距 100px。 */
-    val JOIN_COL_X: List<Int> = listOf(400, 735)
-    val JOIN_ROW_Y: List<Int> = listOf(175, 275, 375, 475)
+    /** 「参加」/「已完成」红章中心：左列 400，右列 730；按钮中心 = 图标顶边 +75。 */
+    val JOIN_COL_X: List<Int> = listOf(400, 730)
+    val JOIN_ROW_Y: List<Int> = listOf(200, 312, 425, 537)
 
     /** 必须长按慢拖；快速 swipe 无效，起点必须在两列卡片间隙的空白处。 */
     const val SCROLL_X = 465

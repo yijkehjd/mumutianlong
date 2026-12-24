@@ -40,12 +40,14 @@ class DailyNavigator(private val matcher: IconMatcher) {
     private var scrolls = 0
     private var taskName = ""
     private var waitUntil = 0L
+    private var unclear = 0
 
     fun reset() {
         state = S.OPEN
         scrolls = 0
         taskName = ""
         waitUntil = 0L
+        unclear = 0
     }
 
     val stateLabel: String get() = state.name
@@ -57,6 +59,7 @@ class DailyNavigator(private val matcher: IconMatcher) {
             state = S.OPEN
             scrolls = 0
             waitUntil = 0L
+            unclear = 0
             StageJournal.record(task.name, "开始", "启用固定流程：活动→日常活动→查找→滚动→参加")
         }
         return when (state) {
@@ -128,11 +131,21 @@ class DailyNavigator(private val matcher: IconMatcher) {
                 state = S.BACK
                 Action("skip", reason = "「${task.name}」已盖「已完成」红章，跳过", finishTask = true)
             }
-            gold > 0.22 -> {
+            gold > 0.18 -> {
+                unclear = 0
                 state = S.JOINED
                 Action("tap", jx, jy, "⑥ 点「${task.name}」的参加 ($jx,$jy)")
             }
-            else -> Action("wait", reason = "卡片可见但按钮状态不明（金${"%.2f".format(gold)} 红${"%.2f".format(red)}），等下一帧")
+            else -> {
+                unclear++
+                if (unclear >= 3) {
+                    unclear = 0
+                    state = S.JOINED
+                    Action("tap", jx, jy, "⑥ 按钮状态不明但图标已命中且坐标可信，点参加 ($jx,$jy)")
+                } else {
+                    Action("wait", reason = "卡片可见但按钮状态不明（金${"%.2f".format(gold)} 红${"%.2f".format(red)}），等下一帧")
+                }
+            }
         }
     }
 
