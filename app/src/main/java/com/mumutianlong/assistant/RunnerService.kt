@@ -71,7 +71,8 @@ class RunnerService : Service() {
         val set = prefs.getStringSet(TaskFlows.PREF_TASKS, null) ?: return TaskFlows.ALL
         val out = ArrayList<TaskFlows.Task>()
         for (t in TaskFlows.ALL) if (set.contains(t.name)) out.add(t)
-        return out
+        // Compatibility with task lists saved by older versions.
+        return if (out.isEmpty()) TaskFlows.ALL else out
     }
 
     private fun loop() {
@@ -85,6 +86,7 @@ class RunnerService : Service() {
         var blankFrames = 0
         var sameSignatureFrames = 0
         var lastSignature = 0L
+        var lastCountLine = ""
         val done = HashMap<String, Int>()
         try {
             Engine.log("=== 引擎启动 ===")
@@ -129,11 +131,18 @@ class RunnerService : Service() {
                 } else {
                     blankFrames = 0
                     Engine.log("OCR ${lines.size} 行：$summary")
+                    val countLine = lines.filter {
+                        TaskFlows.containsAny(it.text, TaskFlows.COUNT_WORDS)
+                    }.take(8).joinToString(" | ") { it.text }
+                    if (countLine.isNotEmpty() && countLine != lastCountLine) {
+                        lastCountLine = countLine
+                        Engine.log("状态文案：$countLine")
+                    }
                 }
 
                 val idx = Engine.taskIndex
                 val task: TaskFlows.Task? = if (idx < enabled.size) enabled[idx] else null
-                Engine.status = if (task != null) "运行中：${task.name} (${idx + 1}/${enabled.size})" else "运行中：收尾"
+                Engine.status = if (task != null) "运行中：${task.name} (${idx + 1}/${enabled.size}) [${task.tab}]" else "运行中：收尾"
                 val decision = Brain.decide(lines, w, h, task)
 
                 if (decision != null && decision.x > 0 && decision.y > 0) {

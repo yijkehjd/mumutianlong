@@ -2,7 +2,15 @@ package com.mumutianlong.assistant
 
 import kotlin.math.abs
 
-/** Picks one safe tap target from the OCR lines. No hidden state, every decision is logged. */
+/**
+ * Picks one safe tap target from the OCR lines. No hidden state, every decision is logged.
+ *
+ * Calibrated for the real 「活动 / 日常活动」screen: a 2-column x 4-row card grid on
+ * the left (x < 0.62*width), plus a read-only detail panel on the right and an
+ * activity bar at the bottom. All button candidates are restricted to the card
+ * area and to the same column as the task title, so the detail panel's duplicate
+ * "每日任务" heading can no longer hijack the row match.
+ */
 object Brain {
     data class Decision(
         val label: String,
@@ -20,13 +28,21 @@ object Brain {
             if (TaskFlows.containsAny(l.text, TaskFlows.FORBIDDEN_WORDS)) continue
             safe.add(l)
         }
+        // Only the left card grid may contain tappable task buttons.
+        val grid = ArrayList<TextLine>()
+        for (l in safe) {
+            if (l.cx >= width * UiCalibration.LIST_LEFT &&
+                l.cx < width * UiCalibration.DETAIL_LEFT &&
+                l.cy < height * UiCalibration.ACTIVE_BAR_TOP
+            ) grid.add(l)
+        }
         val all = StringBuilder()
         for (l in safe) all.append(l.text).append(" ")
         val text = all.toString()
 
-        fun find(words: List<String>): TextLine? {
+        fun find(words: List<String>, pool: List<TextLine> = safe): TextLine? {
             for (word in words) {
-                for (l in safe) if (l.text.contains(word)) return l
+                for (l in pool) if (l.text.contains(word)) return l
             }
             return null
         }
@@ -67,30 +83,33 @@ object Brain {
             return null
         }
 
-        // 5. Prefer the button on the same row as the current task title.
+        // 5. Prefer the button in the same card column/row as the current task title.
         if (current != null) {
             var title: TextLine? = null
-            for (l in safe) {
+            for (l in grid) {
                 if (TaskFlows.containsAny(l.text, current.aliases)) { title = l; break }
             }
             val t = title
             if (t != null) {
+                val col = UiCalibration.columnOf(t.cx, width)
                 var best: TextLine? = null
                 var bestDelta = Float.MAX_VALUE
-                for (l in safe) {
+                for (l in grid) {
                     if (!TaskFlows.containsAny(l.text, TaskFlows.ENTRY_WORDS)) continue
+                    if (UiCalibration.columnOf(l.cx, width) != col) continue
                     val delta = abs(l.cy - t.cy).toFloat()
-                    if (delta < height * 0.14f && delta < bestDelta && l.cx >= t.box.left) {
+                    // Real row height is ~0.16*height; 0.11 keeps matches inside one row.
+                    if (delta < height * 0.11f && delta < bestDelta && l.cx >= t.box.left) {
                         best = l; bestDelta = delta
                     }
                 }
-                if (best != null) return make(best, "当前任务同行按钮(${current.name})")
+                if (best != null) return make(best, "当前任务同行按钮(${current.name}, 列$col)")
             }
         }
 
-        // 6. Generic entry / confirm buttons.
-        val entry = find(TaskFlows.ENTRY_WORDS)
-        if (entry != null) return make(entry, "通用入口按钮")
+        // 6. Generic entry / confirm buttons. Entry is grid-only to avoid detail-panel text.
+        val entry = find(TaskFlows.ENTRY_WORDS, grid)
+        if (entry != null) return make(entry, "通用入口按钮（卡片区）")
         val confirm = find(TaskFlows.CONFIRM_WORDS)
         if (confirm != null) return make(confirm, "通用确认按钮")
         return null
