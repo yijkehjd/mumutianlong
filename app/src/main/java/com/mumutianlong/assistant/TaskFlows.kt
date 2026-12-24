@@ -60,37 +60,39 @@ object TaskFlows {
     )
 
     // Ordered by priority: the first matching keyword wins.
-    val ENTRY_WORDS = listOf("一键完成", "一键领取", "扫荡", "参加", "前往", "挑战", "进入副本", "进入", "接取", "匹配")
-    val CONFIRM_WORDS = listOf("领取奖励", "领取", "确定", "确认", "继续", "关闭", "返回活动", "退出副本", "离开")
+    // v5.1: broadened with NAME-LEVEL clues from the APK's AXP path map (see ResourceClues.kt).
+    val ENTRY_WORDS = listOf("一键完成", "一键领取", "立即参加", "前往参加", "开始挑战", "快速加入", "扫荡", "参加", "前往", "挑战", "进入副本", "进入", "接取", "匹配")
+    val CONFIRM_WORDS = listOf("领取奖励", "确定领取", "收下", "领取", "确定", "确认", "继续", "关闭", "返回活动", "退出副本", "离开")
     val AUTO_WORDS = listOf("自动战斗", "托管", "自动")
-    val COMPLETE_WORDS = listOf("副本完成", "通关成功", "挑战成功", "恭喜通关", "副本结算", "通关", "胜利")
-    val FAIL_WORDS = listOf("挑战失败", "副本失败", "战斗失败", "次数不足", "次数已用完", "今日次数已满", "活跃度已满", "无法参加")
+    val COMPLETE_WORDS = listOf("副本完成", "通关成功", "挑战成功", "恭喜通关", "副本结算", "活动结算", "挑战完成", "副本通关", "通关", "胜利")
+    val FAIL_WORDS = listOf("挑战失败", "副本失败", "战斗失败", "次数不足", "次数已用完", "今日次数已满", "今日次数已用尽", "活跃度已满", "活跃已满", "无法参加", "无法参与")
     val POPUP_WORDS = listOf(
-        "系统公告", "更新提示", "网络异常", "重新连接", "验证码", "安全验证", "实名认证",
+        "系统公告", "更新提示", "网络异常", "重新连接", "断线重连", "网络断开", "服务器维护",
+        "账号异常", "验证码", "安全验证", "实名认证",
         "防沉迷", "背包已满", "组队失败", "队友离线", "角色死亡", "复活", "掉线", "连接失败"
     )
 
     /** Red 「已完成」stamp + full 次数/活跃 marks a finished card. */
     val DONE_WORDS = listOf("已完成")
     /** Center reward dialog: 18880绑定元宝 / 使用（3）. */
-    val DIALOG_WORDS = listOf("绑定元宝", "使用（", "使用(", "18880绑定")
+    val DIALOG_WORDS = listOf("绑定元宝", "使用（", "使用(", "18880绑定", "恭喜获得", "获得奖励", "翻牌")
     val DIALOG_CLOSE_WORDS = listOf("关闭", "确定", "取消", "返回", "跳过")
     /** NPC dialog (田宇) and the accept button. */
-    val NPC_WORDS = listOf("领取每日任务", "你可以在我这里领取", "田宇", "铜钱奖励")
-    val ACCEPT_WORDS = listOf("领取每日任务", "领取任务", "接取任务")
+    val NPC_WORDS = listOf("领取每日任务", "你可以在我这里领取", "田宇", "铜钱奖励", "交付任务", "提交任务", "任务接取", "任务交付", "领取任务")
+    val ACCEPT_WORDS = listOf("领取每日任务", "领取任务", "接取任务", "交付任务", "提交任务")
     /** Team page. */
-    val TEAM_WORDS = listOf("队伍信息", "申请列表", "自动组队设置", "组队跟随", "退出队伍", "一键喊话", "转换团队", "当前队伍经验加成")
+    val TEAM_WORDS = listOf("队伍信息", "申请列表", "自动组队设置", "组队跟随", "退出队伍", "一键喊话", "转换团队", "当前队伍经验加成", "附近队伍", "快捷组队", "队伍目标", "自动匹配", "一键匹配")
     /** Activity page chrome. */
-    val PAGE_WORDS = listOf("活动说明", "等级需求", "参与形式", "活动时间", "活动奖励", "今日活跃值", "每日0点刷新", "客服专区")
+    val PAGE_WORDS = listOf("活动说明", "等级需求", "参与形式", "活动时间", "活动奖励", "今日活跃值", "每日0点刷新", "客服专区", "活动大厅", "活动日历", "奖励预览", "参与次数", "活动积分", "周常活动")
     /** Game is walking itself; the tool must NOT tap anything. */
     val AUTO_PATH_WORDS = listOf("取消跟随", "跟随中", "自动寻路", "寻路中", "自动战斗中", "托管中")
-    val TRACK_WORDS = listOf("组队(", "[每日]", "打探女真族", "找到长白山", "前往长白山", "女真族", "多倍", "童立", "苏州", "长白山", "1线", "根据严蕊")
+    val TRACK_WORDS = listOf("组队(", "[每日]", "打探女真族", "找到长白山", "前往长白山", "女真族", "多倍", "马贼", "童立", "苏州", "长白山", "1线", "根据严蕊")
     val BATTLE_WORDS = listOf("自动战斗", "托管中", "BOSS", "血量")
 
     val LIST_TAB_WORDS = listOf("日常活动", "限时活动", "特别活动", "天外活动", "休闲闲趣", "即将开启", "客服专区")
 
     /** Real status strings: 次数 1/1, 活跃 15/15, 次数不限, 今日活跃值 135, [每日] …(0/10). */
-    val COUNT_WORDS = listOf("次数", "活跃", "今日活跃值", "每日0点刷新", "组队(", "跟随", "多倍", "已完成", "[每日]")
+    val COUNT_WORDS = listOf("次数", "活跃", "今日活跃值", "每日0点刷新", "组队(", "跟随", "多倍", "已完成", "[每日]", "参与次数", "活动积分")
 
     /** Never tap these. HUD, chat, skills, detail panel, team controls, dialogs. */
     val FORBIDDEN_WORDS = listOf(
@@ -103,7 +105,10 @@ object TaskFlows {
         "绑定元宝", "长白山", "苏州", "1线", "和平", "系统", "帮会频道", "世界频道",
         "退出队伍", "一键喊话", "自动组队设置", "转换团队", "队伍信息", "申请列表",
         "当前队伍经验加成", "阵法", "阵眼", "修改", "目标：", "唯我独尊", "田宇",
-        "珍兽", "繁殖", "成长率", "洗炼", "珍兽闻名"
+        "珍兽", "繁殖", "成长率", "洗炼", "珍兽闻名",
+        // v5.1: page chrome / team settings inferred from AXP module names.
+        "活动大厅", "活动日历", "奖励预览", "活动结果", "活动结算",
+        "附近队伍", "快捷组队", "队伍目标", "活动积分", "参与次数"
     )
 
     fun containsAny(text: String, words: List<String>): Boolean {

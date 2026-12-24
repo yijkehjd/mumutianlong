@@ -9,6 +9,10 @@ import kotlin.math.abs
  * stamps and 金色「参加」), NPC 田宇 dialog, 组队 page, 长白山/苏州 open world,
  * and a center reward dialog. Each of the three page/dialog types has its own
  * close-X coordinate - they are NOT interchangeable.
+ *
+ * v5.1: scene voting also uses NAME-LEVEL clues from the APK resource map
+ * (ResourceClues.kt). The 9 primary Scenes values are unchanged, so closeFor()
+ * coordinates still apply. A log-only detail label is exposed via detailScene().
  */
 object Brain {
     data class Decision(
@@ -69,22 +73,32 @@ object Brain {
         return false
     }
 
+    /** Name-level clues from the APK add a second, independent vote to each scene. */
     fun scene(lines: List<TextLine>, width: Int, height: Int): String {
         val raw = join(lines)
+        val teamHits = TaskFlows.countAny(raw, TaskFlows.TEAM_WORDS)
+        val teamStrong = ResourceClues.containsAny(raw, ResourceClues.TEAM_STRONG)
+        val pageHits = TaskFlows.countAny(raw, TaskFlows.PAGE_WORDS)
+        val cluePageHits = ResourceClues.countAny(raw, ResourceClues.ACTIVITY)
         return when {
             hasRewardDialog(lines, width, height) -> Scenes.REWARD
-            TaskFlows.containsAny(raw, TaskFlows.NPC_WORDS) -> Scenes.NPC
-            TaskFlows.countAny(raw, TaskFlows.TEAM_WORDS) >= 2 -> Scenes.TEAM
-            TaskFlows.countAny(raw, TaskFlows.PAGE_WORDS) >= 2 ||
+            TaskFlows.containsAny(raw, TaskFlows.NPC_WORDS) ||
+                ResourceClues.containsAny(raw, ResourceClues.ACCEPT) -> Scenes.NPC
+            teamHits >= 2 || teamStrong -> Scenes.TEAM
+            pageHits >= 2 || cluePageHits >= 2 ||
                 TaskFlows.containsAny(raw, TaskFlows.LIST_TAB_WORDS) -> Scenes.LIST
             TaskFlows.containsAny(raw, TaskFlows.POPUP_WORDS) -> Scenes.POPUP
             TaskFlows.containsAny(raw, TaskFlows.COMPLETE_WORDS) -> Scenes.SETTLEMENT
             TaskFlows.containsAny(raw, TaskFlows.BATTLE_WORDS) -> Scenes.BATTLE
             TaskFlows.containsAny(raw, TaskFlows.AUTO_PATH_WORDS) ||
-                TaskFlows.countAny(raw, TaskFlows.TRACK_WORDS) >= 2 -> Scenes.FIELD
+                TaskFlows.countAny(raw, TaskFlows.TRACK_WORDS) >= 2 ||
+                ResourceClues.countAny(raw, ResourceClues.FIELD) >= 2 -> Scenes.FIELD
             else -> Scenes.UNKNOWN
         }
     }
+
+    /** Finer-grained, log-only label derived from APK module-name clues. */
+    fun detailScene(lines: List<TextLine>): String? = ResourceClues.detail(join(lines))
 
     fun decide(
         lines: List<TextLine>, width: Int, height: Int,

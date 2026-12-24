@@ -106,7 +106,8 @@ class RunnerService : Service() {
         var phaseSince = SystemClock.elapsedRealtime()
         val done = HashMap<String, Int>()
         try {
-            Engine.log("=== 引擎启动（v5.0 · 增强OCR + 坐标脚本兜底）===")
+            Engine.log("=== 引擎启动（v5.1 · 增强OCR + 坐标脚本兜底 + 资源线索词表）===")
+            Engine.log("资源线索：${ResourceClues.GAME_VERSION} / ${ResourceClues.ENGINE}（AXP 路径 ${ResourceClues.AXPK_ENTRIES} 项，Unity 对象 ${ResourceClues.UNITY_OBJECTS} 个）")
             Engine.log("坐标脚本兜底：${if (scriptEnabled) "已开启" else "已关闭"}")
             try {
                 val ch = RootCommand.ensureChannel()
@@ -163,7 +164,10 @@ class RunnerService : Service() {
                     zeroOcrFrames = 0
                     blankFrames = 0
                     script.reset()
-                    Engine.log("OCR ${lines.size} 行 [场景:$scene] [识别:${outcome.variant}]：$summary")
+                    val detail = Brain.detailScene(lines)
+                    Engine.log("OCR ${lines.size} 行 [场景:$scene]" +
+                        (if (detail != null) " [细分:$detail]" else "") +
+                        " [识别:${outcome.variant}]：$summary")
                     val countLine = lines.filter {
                         TaskFlows.containsAny(it.text, TaskFlows.COUNT_WORDS)
                     }.take(8).joinToString(" | ") { it.text }

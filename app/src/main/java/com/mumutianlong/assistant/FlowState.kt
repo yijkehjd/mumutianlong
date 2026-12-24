@@ -26,4 +26,16 @@ object Scenes {
     const val REWARD = "奖励弹窗"
     const val POPUP = "异常提示"
     const val UNKNOWN = "未知界面"
+
+    // ── 细分线索标签（仅用于日志，不参与 closeFor 坐标选择）──────────
+    // Derived from assets/AxpMap.db module names; see ResourceClues.kt.
+    const val D_MAZEI = "马贼任务"
+    const val D_ACCEPT = "任务接取"
+    const val D_DUNGEON = "副本入口"
+    const val D_TEAM = "组队目标"
+    const val D_REWARD = "活动奖励"
+    const val D_ACTIVITY = "活动大厅"
+    const val D_FIELD = "野外寻路"
+
+    val DETAILS = listOf(D_MAZEI, D_ACCEPT, D_DUNGEON, D_TEAM, D_REWARD, D_ACTIVITY, D_FIELD)
 }
