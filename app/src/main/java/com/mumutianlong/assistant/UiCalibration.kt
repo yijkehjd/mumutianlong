@@ -122,6 +122,40 @@ object UiCalibration {
         return fx >= DIALOG_LEFT && fx <= DIALOG_RIGHT && fy >= DIALOG_TOP && fy <= DIALOG_BOTTOM
     }
 
+    // ── v6.0 实机校准（1280×720 原始 PNG，2026-12-24）─────────────────
+    // 来源：MuMu 实机采集，日常活动页 6 帧（含长按慢拖滚动），见 calibration/daily_activities.json
+    // 这是唯一可信的坐标来源，旧版比例外推坐标已废弃。
+    const val OPEN_ACTIVITY_X = 925
+    const val OPEN_ACTIVITY_Y = 70
+    const val DAILY_TAB_X = 225
+    const val DAILY_TAB_Y = 95
+    const val PAGE_CLOSE_X = 1215
+    const val PAGE_CLOSE_Y = 95
+
+    /** 两列卡片左上角图标框起点（75×75）；行距 100px，所有滚动帧实测一致。 */
+    val ICON_COL_X: List<Int> = listOf(155, 480)
+    val ICON_ROW_Y: List<Int> = listOf(135, 235, 335, 435)
+
+    /** 「参加」/「已完成」红章中心：左列 400，右列 735；行距 100px。 */
+    val JOIN_COL_X: List<Int> = listOf(400, 735)
+    val JOIN_ROW_Y: List<Int> = listOf(175, 275, 375, 475)
+
+    /** 必须长按慢拖；快速 swipe 无效，起点必须在两列卡片间隙的空白处。 */
+    const val SCROLL_X = 465
+    const val SCROLL_FROM_Y = 480
+    const val SCROLL_TO_Y = 170
+    const val SCROLL_DURATION_MS = 2500
+    /** 实测 4 次滚动到底。 */
+    const val MAX_SCROLLS = 4
+
+    /** 参加后已观测到的界面按钮。 */
+    val ACCEPT_BUTTONS: List<Pair<Int, Int>> = listOf(1095 to 165, 1095 to 245, 1095 to 325, 1095 to 405, 1095 to 485)
+    val TEAM_MATCH_CANCEL: Pair<Int, Int> = 640 to 155
+    val CHAPTER_GO: Pair<Int, Int> = 1095 to 648
+
+    fun joinCenter(col: Int, row: Int): Pair<Int, Int> =
+        JOIN_COL_X[col.coerceIn(0, 1)] to JOIN_ROW_Y[row.coerceIn(0, 3)]
+
     /** Nearest calibrated 「参加」center for a target, or null when outside the grid. */
     fun nearestJoin(x: Int, y: Int, width: Int, height: Int): Pair<Int, Int>? {
         if (x > width * DETAIL_LEFT || y > height * ACTIVE_BAR_TOP) return null

@@ -29,7 +29,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
-            android:text="坐标脚本引擎 · v5.0 · 1280×720"
+            android:text="实机模板引擎 · v6.0 · 1280×720"
             android:textSize="10sp"
             android:textColor="@color/dim" />
 

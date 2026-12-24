@@ -5,7 +5,8 @@ package com.mumutianlong.assistant
  * Real dungeon entries live on the 「特别活动」tab, NOT 「限时活动」.
  */
 object TaskFlows {
-    const val CYCLE_MS = 2000L
+    /** v6.0: vision-driven loop, no 3-variant OCR per frame (~45s) any more. */
+    const val CYCLE_MS = 1200L
     const val CLICK_INTERVAL_MS = 1400L
     const val AI_MIN_INTERVAL_MS = 4500L
     const val STALL_LIMIT = 10
@@ -31,32 +32,32 @@ object TaskFlows {
         val dialogAccept: Boolean = false
     )
 
-    /** 日常活动 8 cards (screenshot #1) + 特别活动 10 cards (screenshots #6/#7). */
+    /**
+     * The hero dungeon is ONE rotating slot: only one 英雄X card exists each day.
+     * 2026-12-24 observed = 英雄缥缈峰. Never hard-code a single hero name.
+     */
+    val HERO_CANDIDATES: List<String> = listOf("英雄老三环", "英雄四绝庄", "英雄燕子坞", "英雄缥缈峰")
+
+    fun isHeroName(name: String): Boolean = name == "英雄副本" || HERO_CANDIDATES.contains(name)
+
+    /**
+     * v6.0: exactly the tasks the user does, ALL on the 「日常活动」tab.
+     * Other tabs (限时/特别/天外/休闲/即将开启) are explicitly out of scope.
+     * Rebuilt from the full scrolled 1280x720 list captured on 2026-12-24.
+     */
     val ALL: List<Task> = listOf(
-        // ── 每日任务（日常活动页）──────────────────────────────────
-        Task("每日任务", "每日任务", listOf("每日任务", "日常任务"), 10, dialogAccept = true),
-        Task("帮会任务", "每日任务", listOf("帮会任务"), 1),
-        Task("江湖历练", "每日任务", listOf("江湖历练"), 1, unlimited = true),
-        Task("武林悬赏令", "每日任务", listOf("武林悬赏令", "悬赏令"), 5),
-        Task("科举考试", "每日任务", listOf("科举考试", "科举"), 1),
-        // ── 夺宝马贼 ────────────────────────────────────────────
         Task("夺宝马贼", "夺宝马贼",
-            listOf("夺宝马贼(多倍)", "夺宝马贼（多倍）", "夺宝马贼", "马贼"), 15,
+            listOf("夺宝马贼(单倍)", "夺宝马贼（单倍）", "夺宝马贼(多倍)", "夺宝马贼", "马贼"), 15,
             fieldTimeoutMs = 90000L),
-        // ── 每日副本（日常活动页可见 2 项）──────────────────────────
-        Task("英雄试炼", "每日副本", listOf("英雄试炼"), 3, unlimited = true),
-        Task("分金定穴", "每日副本", listOf("分金定穴"), 1),
-        // ── 每日副本（特别活动页，实测 10 项）───────────────────────
-        Task("天阙争锋", "每日副本", listOf("天阙争锋"), 1, "特别活动"),
-        Task("决战少室山", "每日副本", listOf("决战少室山"), 1, "特别活动"),
-        Task("膜拜城主", "每日副本", listOf("膜拜城主"), 1, "特别活动"),
-        Task("反贼入侵", "每日副本", listOf("反贼入侵"), 1, "特别活动"),
-        Task("天命四绝庄", "每日副本", listOf("天命四绝庄"), 1, "特别活动"),
-        Task("燕子坞", "每日副本", listOf("燕子坞"), 1, "特别活动"),
-        Task("四绝庄", "每日副本", listOf("四绝庄"), 1, "特别活动"),
-        Task("老三环", "每日副本", listOf("老三环"), 1, "特别活动"),
-        Task("缥缈峰", "每日副本", listOf("缥缈峰"), 1, "特别活动"),
-        Task("英雄缥缈峰", "每日副本", listOf("英雄缥缈峰"), 1, "特别活动")
+        Task("每日任务", "每日任务", listOf("每日任务", "日常任务"), 10, dialogAccept = true),
+        Task("决战少室山", "每日副本", listOf("决战少室山", "少室山"), 1),
+        Task("武林悬赏令", "每日副本", listOf("武林悬赏令", "悬赏令"), 5),
+        Task("老三环", "每日副本", listOf("老三环"), 1),
+        Task("四绝庄", "每日副本", listOf("四绝庄"), 1),
+        Task("燕子坞", "每日副本", listOf("燕子坞"), 1),
+        Task("缥缈峰", "每日副本", listOf("缥缈峰"), 1),
+        Task("反贼入侵", "每日副本", listOf("反贼入侵"), 10),
+        Task("英雄副本", "英雄轮换槽位", HERO_CANDIDATES + listOf("英雄副本"), 1)
     )
 
     // Ordered by priority: the first matching keyword wins.
