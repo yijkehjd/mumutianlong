@@ -209,11 +209,11 @@ object RootCommand {
             if (rs.blank && TapAccessibilityService.ready()) {
                 val a = TapAccessibilityService.screenshot()
                 if (a != null) {
-                    val as = stats(a)
-                    if (!as.blank || as.colors > rs.colors + 8) {
+                    val accStats = stats(a)
+                    if (!accStats.blank || accStats.colors > rs.colors + 8) {
                         root.recycle()
                         shotChannel = SHOT_ACCESS
-                        shotDetail = "ROOT 帧异常(${rs.summary()})，自动切换；无障碍帧 ${as.summary()}"
+                        shotDetail = "ROOT 帧异常(${rs.summary()})，自动切换；无障碍帧 ${accStats.summary()}"
                         Engine.log("!! 截图通道自动降级：$shotDetail")
                         return a
                     }
@@ -339,11 +339,11 @@ object RootCommand {
         val result = tap(x, y)
         Thread.sleep(700)
         val after = capture()
-        val as = stats(after)
+        val afterStats = stats(after)
         val diff = localDiff(before, after, x, y)
         before.recycle(); after.recycle()
         return "$result；点击区域像素变化 ${"%.2f".format(diff)}%；" +
-            "前帧 ${bs.summary()} 签名${bs.signature} / 后帧 ${as.summary()} 签名${as.signature}" +
+            "前帧 ${bs.summary()} 签名${bs.signature} / 后帧 ${afterStats.summary()} 签名${afterStats.signature}" +
             "（签名相同说明截图为冻结帧）"
     }
 
