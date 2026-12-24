@@ -66,7 +66,11 @@ class TapAccessibilityService : AccessibilityService() {
                 s.takeScreenshot(Display.DEFAULT_DISPLAY, s.mainExecutor,
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
-                            box.set(result.bitmap); latch.countDown()
+                            try {
+                                val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                                box.set(hw?.copy(Bitmap.Config.ARGB_8888, false))
+                            } catch (_: Exception) {}
+                            latch.countDown()
                         }
                         override fun onFailure(errorCode: Int) { latch.countDown() }
                     })
