@@ -14,6 +14,14 @@ object Engine {
     @Volatile var lastOcr = ""
     @Volatile var lastAction = ""
 
+    // Diagnostics: 0 = not tested, 1 = pass, 2 = fail
+    @Volatile var diagRoot = 0
+    @Volatile var diagCapture = 0
+    @Volatile var diagOcr = 0
+    @Volatile var diagInject = 0
+    @Volatile var diagMessage = "正在检测环境…"
+    @Volatile var diagRunning = false
+
     private val logs: MutableList<String> = Collections.synchronizedList(ArrayList())
     @Volatile var onLog: ((String) -> Unit)? = null
     @Volatile private var logFile: File? = null

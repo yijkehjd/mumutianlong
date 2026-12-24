@@ -2,14 +2,14 @@ package com.mumutianlong.assistant
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.graphics.Color
+import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
-import android.view.ViewGroup
-import android.widget.Button
+import android.provider.Settings
+import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -18,16 +18,60 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
 
-    private lateinit var statusView: TextView
+    private lateinit var badge: TextView
+    private lateinit var statusText: TextView
+    private lateinit var diagText: TextView
+    private lateinit var channelText: TextView
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
+    private lateinit var dotRoot: View
+    private lateinit var dotCapture: View
+    private lateinit var dotOcr: View
+    private lateinit var dotInject: View
+    private lateinit var txtRoot: TextView
+    private lateinit var txtCapture: TextView
+    private lateinit var txtOcr: TextView
+    private lateinit var txtInject: TextView
+    private lateinit var taskContainer: LinearLayout
+
     private val checks = ArrayList<CheckBox>()
     private val prefs by lazy { getSharedPreferences("assistant_state", MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
+
     private val refresher = object : Runnable {
         override fun run() {
-            statusView.text = "状态：${Engine.status}\n最近动作：${Engine.lastAction.ifBlank { "无" }}\n最近识别：${Engine.lastOcr.take(90).ifBlank { "无" }}"
-            handler.postDelayed(this, 1000)
+            statusText.text = "${Engine.status}  |  ${Engine.lastAction.ifBlank { "尚无动作" }}"
+            diagText.text = Engine.diagMessage
+            channelText.text = "通道：${RootCommand.channel}"
+            badge.text = when {
+                Engine.running -> "● 运行中"
+                Engine.diagInject == 2 -> "● 环境异常"
+                else -> "● 未启动"
+            }
+            badge.setTextColor(
+                when {
+                    Engine.running -> getColor(R.color.green)
+                    Engine.diagInject == 2 -> getColor(R.color.red)
+                    else -> getColor(R.color.cyan)
+                }
+            )
+            lamp(dotRoot, txtRoot, Engine.diagRoot, "正常", "不可用",
+                if (RootCommand.channel == RootCommand.CH_ACCESS) "兼容通道" else null)
+            lamp(dotCapture, txtCapture, Engine.diagCapture, "正常", "失败")
+            lamp(dotOcr, txtOcr, Engine.diagOcr, "正常", "失败")
+            lamp(dotInject, txtInject, Engine.diagInject, "已验证", "失败")
+            handler.postDelayed(this, 800)
+        }
+    }
+
+    private fun lamp(dot: View, label: TextView, state: Int, ok: String, bad: String, warn: String? = null) {
+        when (state) {
+            1 -> { dot.setBackgroundResource(R.drawable.dot_ok); label.text = ok; label.setTextColor(getColor(R.color.green)) }
+            2 -> {
+                if (warn != null) { dot.setBackgroundResource(R.drawable.dot_warn); label.text = warn; label.setTextColor(getColor(R.color.gold)) }
+                else { dot.setBackgroundResource(R.drawable.dot_bad); label.text = bad; label.setTextColor(getColor(R.color.red)) }
+            }
+            else -> { dot.setBackgroundResource(R.drawable.dot_idle); label.text = "未检测"; label.setTextColor(getColor(R.color.dim)) }
         }
     }
 
@@ -36,125 +80,87 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Engine.attach(filesDir)
+        setContentView(R.layout.activity_main)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val left = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(8), dp(8))
-        }
-        val right = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#11151F"))
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-        root.addView(left, LinearLayout.LayoutParams(dp(390), ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        badge = findViewById(R.id.badge)
+        statusText = findViewById(R.id.statusText)
+        diagText = findViewById(R.id.diagText)
+        channelText = findViewById(R.id.channelText)
+        logView = findViewById(R.id.logView)
+        logScroll = findViewById(R.id.logScroll)
+        dotRoot = findViewById(R.id.dotRoot)
+        dotCapture = findViewById(R.id.dotCapture)
+        dotOcr = findViewById(R.id.dotOcr)
+        dotInject = findViewById(R.id.dotInject)
+        txtRoot = findViewById(R.id.txtRoot)
+        txtCapture = findViewById(R.id.txtCapture)
+        txtOcr = findViewById(R.id.txtOcr)
+        txtInject = findViewById(R.id.txtInject)
+        taskContainer = findViewById(R.id.taskContainer)
 
-        val title = TextView(this).apply {
-            text = "天龙任务助手 v3.0 · root 直驱"
-            textSize = 17f; setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1B2436"))
-        }
-        left.addView(title)
-
-        statusView = TextView(this).apply {
-            text = "状态：未启动"
-            textSize = 12f
-            setTextColor(Color.parseColor("#33415C"))
-            setPadding(0, dp(4), 0, dp(6))
-        }
-        left.addView(statusView)
-
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(button("开始") {
+        findViewById<View>(R.id.btnStart).setOnClickListener {
             Engine.log("点击「开始」")
-            RunnerService.start(this@MainActivity)
-            Engine.log("已请求启动前台服务，请切回游戏画面")
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row1.addView(button("停止") {
+            RunnerService.start(this)
+            Engine.log("前台服务已请求启动；切回游戏画面即可")
+        }
+        findViewById<View>(R.id.btnStop).setOnClickListener {
             Engine.log("点击「停止」")
-            RunnerService.stop(this@MainActivity)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row1.addView(button("环境自检") {
-            Thread { Diagnostics.run { line -> Engine.log(line) } }.start()
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        left.addView(row1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row2.addView(button("测试点击") {
+            RunnerService.stop(this)
+        }
+        findViewById<View>(R.id.btnDiag).setOnClickListener { autoDiagnose() }
+        findViewById<View>(R.id.btnTap).setOnClickListener {
+            Engine.log("3 秒后注入一次屏幕中心点击 (640,360)，请立刻切回游戏观察触摸反馈")
             Thread {
+                Thread.sleep(3000)
                 try {
-                    val r = RootCommand.tap(640, 360)
-                    Engine.log("测试点击 (640,360)：$r —— 请观察游戏内是否有触摸反馈")
+                    val v = RootCommand.verifyTap(640, 360)
+                    Engine.log("测试点击结果：$v")
                 } catch (e: Exception) { Engine.log("测试点击失败：${e.message}") }
             }.start()
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row2.addView(button("AI 设置") { showAiSettings() },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row2.addView(button("清空日志") { Engine.clear(); refreshLog() },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        left.addView(row2, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        findViewById<View>(R.id.btnCompat).setOnClickListener {
+            Engine.log("打开无障碍设置：请找到「天龙任务助手 · 兼容通道」并开启")
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            catch (e: Exception) { Engine.log("无法打开无障碍设置：${e.message}") }
+        }
+        findViewById<View>(R.id.btnAi).setOnClickListener { showAiSettings() }
+        findViewById<View>(R.id.btnClear).setOnClickListener { Engine.clear(); refreshLog() }
 
-        left.addView(TextView(this).apply {
-            text = "任务队列（取消勾选即跳过）"
-            textSize = 13f; setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(6), 0, dp(2))
-        })
+        buildTaskList()
+        autoDiagnose()
+    }
 
+    private fun autoDiagnose() {
+        Thread { Diagnostics.run { line -> Engine.log(line) } }.start()
+    }
+
+    private fun buildTaskList() {
         val saved: Set<String> = prefs.getStringSet(TaskFlows.PREF_TASKS, null) ?: emptySet()
-        val taskContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var lastGroup = ""
         for (t in TaskFlows.ALL) {
             if (t.group != lastGroup) {
                 lastGroup = t.group
-                taskContainer.addView(TextView(this).apply {
-                    text = "— $lastGroup —"; textSize = 11f
-                    setTextColor(Color.parseColor("#7A86A0"))
-                    setPadding(0, dp(3), 0, 0)
-                })
+                val header = TextView(this).apply {
+                    text = "— $lastGroup —"
+                    textSize = 10f
+                    setTextColor(getColor(R.color.cyan))
+                    setPadding(0, dp(5), 0, dp(1))
+                }
+                taskContainer.addView(header)
             }
             val cb = CheckBox(this).apply {
-                text = "${t.name}  (每日 ${t.limit} 次)"
-                textSize = 12f
+                text = "${t.name}    ×${t.limit}"
+                textSize = 11f
+                setTextColor(getColor(R.color.text))
+                buttonTintList = ColorStateList.valueOf(0xFF3B82F6.toInt())
                 isChecked = saved.isEmpty() || saved.contains(t.name)
+                setPadding(dp(2), 0, 0, 0)
                 setOnCheckedChangeListener { _, _ -> saveChecks() }
             }
             checks.add(cb)
             taskContainer.addView(cb)
         }
-        val taskScroll = ScrollView(this).apply { addView(taskContainer) }
-        left.addView(taskScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        left.addView(TextView(this).apply {
-            text = "无需无障碍服务 / 无需悬浮窗权限。日志：" + Engine.logFile()?.absolutePath
-            textSize = 10f; setTextColor(Color.parseColor("#8A93A8"))
-            setPadding(0, dp(4), 0, 0)
-        })
-
-        right.addView(TextView(this).apply {
-            text = "运行日志（每一步的识别结果与点击坐标）"
-            textSize = 12f; setTextColor(Color.parseColor("#8FA6D8"))
-        })
-        logView = TextView(this).apply {
-            text = ""; textSize = 11f
-            setTextColor(Color.parseColor("#D7E2F5"))
-            typeface = Typeface.MONOSPACE
-        }
-        logScroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#11151F"))
-            addView(logView)
-        }
-        right.addView(logScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
     }
-
-    private fun button(label: String, action: () -> Unit): Button =
-        Button(this).apply {
-            text = label; textSize = 12f; isAllCaps = false
-            setOnClickListener { action() }
-        }
 
     private fun saveChecks() {
         val set = HashSet<String>()
@@ -164,21 +170,25 @@ class MainActivity : Activity() {
 
     private fun showAiSettings() {
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(4))
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(4))
         }
         val endpoint = EditText(this).apply {
             hint = "endpoint"; setText(prefs.getString("ai_endpoint", AiVisionClient.DEFAULT_ENDPOINT))
-            textSize = 12f
+            textSize = 12f; setTextColor(getColor(R.color.text))
         }
         val model = EditText(this).apply {
             hint = "model"; setText(prefs.getString("ai_model", AiVisionClient.DEFAULT_MODEL))
-            textSize = 12f
+            textSize = 12f; setTextColor(getColor(R.color.text))
         }
         val key = EditText(this).apply {
             hint = "API Key（留空即清除）"; textSize = 12f
+            setTextColor(getColor(R.color.text))
         }
         val enable = CheckBox(this).apply {
             text = "启用 AI 视觉兜底（不填 Key 则纯离线）"
+            textSize = 11f
+            setTextColor(getColor(R.color.text))
             isChecked = prefs.getBoolean("ai_enabled", false)
         }
         box.addView(endpoint); box.addView(model); box.addView(key); box.addView(enable)

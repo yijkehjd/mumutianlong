@@ -1,1 +1,4 @@
-<resources><string name="app_name">天龙任务助手</string></resources>
+<resources>
+    <string name="app_name">天龙任务助手</string>
+    <string name="accessibility_description">兼容通道：仅在本应用明确启动后提供点击手势与截图，不含任何自动任务逻辑，未启动时不执行任何操作。</string>
+</resources>

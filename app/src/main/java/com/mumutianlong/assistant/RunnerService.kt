@@ -84,11 +84,16 @@ class RunnerService : Service() {
         var lastTap = ""
         val done = HashMap<String, Int>()
         try {
-            Engine.log("=== 引擎启动（root shell 模式）===")
-            val identity = RootCommand.checkRoot()
-            Engine.log("root 校验通过：$identity")
+            Engine.log("=== 引擎启动 ===")
+            try {
+                val ch = RootCommand.ensureChannel()
+                Engine.log("操作通道：$ch")
+            } catch (e: Exception) {
+                Engine.log("!! 无可用操作通道：${e.message}；请开启兼容模式或 MuMu 的 Root 权限")
+                throw e
+            }
             val probe = RootCommand.capture()
-            Engine.log("截图通道通过：${probe.width}x${probe.height}")
+            Engine.log("截图通道通过：${probe.width}x${probe.height}（${RootCommand.channel}）")
             probe.recycle()
             val enabled = loadEnabled()
             Engine.log("已启用 ${enabled.size} 项任务：" + enabled.joinToString("、") { it.name })
