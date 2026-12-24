@@ -50,7 +50,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="多通道引擎 · v4.0 · 1280×720"
+                android:text="多通道引擎 · v4.1 · 1280×720"
                 android:textSize="10sp"
                 android:textColor="@color/dim" />
 
@@ -140,6 +140,12 @@
                 android:id="@+id/btnAi"
                 style="@style/GhostButton"
                 android:text="AI 设置" />
+
+            <Button
+                android:id="@+id/btnShot"
+                style="@style/GhostButton"
+                android:layout_marginStart="6dp"
+                android:text="切截图" />
 
             <Button
                 android:id="@+id/btnClear"

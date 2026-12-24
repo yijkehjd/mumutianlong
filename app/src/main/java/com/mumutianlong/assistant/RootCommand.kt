@@ -2,15 +2,22 @@ package com.mumutianlong.assistant
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 /**
- * Multi-channel driver. Primary: root shell (`screencap -p` + `input tap`).
- * Fallback: AccessibilityService gesture + screenshot, used automatically when
- * `su` is missing or denied (common on emulators with a "root switch").
+ * Multi-channel driver.
+ * - Injection channel (`channel`): root `input tap`, or accessibility gesture.
+ * - Capture channel (`shotChannel`): root `screencap -p`, or accessibility `takeScreenshot`.
+ *
+ * The two are deliberately decoupled: on some emulators (MuMu included) root
+ * `screencap` returns a valid 1280x720 PNG whose content is blank or frozen,
+ * while `input tap` works perfectly. In that case we keep root injection and
+ * switch only the capture channel to the accessibility/SurfaceFlinger path.
  */
 object RootCommand {
 
@@ -18,11 +25,33 @@ object RootCommand {
     const val CH_ACCESS = "无障碍兼容"
     const val CH_NONE = "不可用"
 
+    const val SHOT_ROOT = "ROOT screencap"
+    const val SHOT_ACCESS = "无障碍截图"
+
     @Volatile var channel = CH_NONE
     @Volatile var channelDetail = "尚未检测"
 
+    /** Capture channel may differ from the injection channel. */
+    @Volatile var shotChannel = SHOT_ROOT
+    @Volatile var shotDetail = "尚未检测"
+    @Volatile var lastRootCaptureError = ""
+
     class CmdException(message: String) : Exception(message)
     data class Result(val exit: Int, val output: String)
+
+    /** Pixel-level health of one captured frame; used to detect blank/frozen frames. */
+    data class FrameStats(
+        val nonBlack: Double,
+        val colors: Int,
+        val mean: Double,
+        val variance: Double,
+        val signature: Long,
+        val blank: Boolean
+    ) {
+        fun summary(): String =
+            "非黑${"%.1f".format(nonBlack)}% 色数$colors 亮度${"%.0f".format(mean)} " +
+                "方差${"%.1f".format(variance)}${if (blank) " [空白帧]" else ""}"
+    }
 
     private val readerPool = Executors.newCachedThreadPool()
 
@@ -101,7 +130,7 @@ object RootCommand {
                 if (r.exit == 0 && r.output.contains("uid=0")) {
                     suPrefix = candidate
                     channel = CH_ROOT
-                    channelDetail = "$label · ${r.output.take(80)}"
+                    channelDetail = "$label · ${r.output.lines().firstOrNull().orEmpty()}"
                     return r.output
                 }
             } catch (_: Exception) {}
@@ -137,30 +166,133 @@ object RootCommand {
             ) { start = i; break }
         }
         if (start < 0) return null
-        return BitmapFactory.decodeByteArray(raw, start, raw.size - start)
+        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        return try { BitmapFactory.decodeByteArray(raw, start, raw.size - start, opts) }
+        catch (_: Exception) { null }
+    }
+
+    /** Root-only capture. Returns null (with lastRootCaptureError set) when every variant fails. */
+    private fun captureRoot(): Bitmap? {
+        val prefix = suPrefix ?: run { probeRoot(); suPrefix!! }
+        val errs = ArrayList<String>()
+        for (cmd in listOf(
+            "screencap -p",
+            "/system/bin/screencap -p",
+            "screencap -d 0 -p",
+            "sh -c 'screencap -p'"
+        )) {
+            try {
+                val b = decodePng(runBytes(prefix, cmd, 15000L))
+                if (b != null && b.width > 0 && b.height > 0) return b
+                errs.add("$cmd 返回非 PNG 数据")
+            } catch (e: Exception) { errs.add("$cmd -> ${e.message}") }
+        }
+        lastRootCaptureError = errs.joinToString("；").take(400)
+        return null
     }
 
     fun capture(): Bitmap {
-        if (channel == CH_ACCESS) {
+        if (shotChannel == SHOT_ACCESS) {
             val b = TapAccessibilityService.screenshot()
-                ?: throw CmdException("无障碍截图失败（系统可能拒绝 canTakeScreenshot）")
-            return b
+            if (b != null) { shotDetail = "无障碍 takeScreenshot 正常"; return b }
+            Engine.log("无障碍截图失败，临时回退 ROOT screencap")
+            val r = captureRoot()
+            if (r != null) { shotChannel = SHOT_ROOT; shotDetail = "临时回退 ROOT"; return r }
+            throw CmdException("截图通道均失败：无障碍截图不可用；ROOT $lastRootCaptureError")
         }
-        val prefix = suPrefix ?: run { probeRoot(); suPrefix!! }
-        var last = ""
-        for (cmd in listOf("screencap -p", "/system/bin/screencap -p", "sh -c 'screencap -p'")) {
-            try {
-                val b = decodePng(runBytes(prefix, cmd, 15000L))
-                if (b != null) return b
-                last = "$cmd 返回非 PNG 数据"
-            } catch (e: Exception) { last = "$cmd -> ${e.message}" }
+
+        val root = captureRoot()
+        if (root != null) {
+            val rs = stats(root)
+            // A blank or near-uniform frame means screencap is reading an empty
+            // framebuffer on this emulator. Prefer the SurfaceFlinger-based path.
+            if (rs.blank && TapAccessibilityService.ready()) {
+                val a = TapAccessibilityService.screenshot()
+                if (a != null) {
+                    val as = stats(a)
+                    if (!as.blank || as.colors > rs.colors + 8) {
+                        root.recycle()
+                        shotChannel = SHOT_ACCESS
+                        shotDetail = "ROOT 帧异常(${rs.summary()})，自动切换；无障碍帧 ${as.summary()}"
+                        Engine.log("!! 截图通道自动降级：$shotDetail")
+                        return a
+                    }
+                    a.recycle()
+                }
+            }
+            shotDetail = rs.summary()
+            return root
         }
+
         if (TapAccessibilityService.ready()) {
-            channel = CH_ACCESS
-            channelDetail = "截图自动降级为无障碍通道"
-            TapAccessibilityService.screenshot()?.let { return it }
+            TapAccessibilityService.screenshot()?.let {
+                shotChannel = SHOT_ACCESS
+                shotDetail = "ROOT screencap 失败，自动切换无障碍截图"
+                Engine.log("!! 截图通道自动降级：$shotDetail")
+                return it
+            }
         }
-        throw CmdException("截图所有通道均失败：$last")
+        throw CmdException("截图所有通道均失败：ROOT $lastRootCaptureError；无障碍服务未连接")
+    }
+
+    /** Switch capture channel manually; to = null toggles, otherwise force a channel. */
+    fun switchShotChannel(to: String? = null): String {
+        val target = to ?: if (shotChannel == SHOT_ROOT) SHOT_ACCESS else SHOT_ROOT
+        if (target == SHOT_ACCESS && !TapAccessibilityService.ready()) {
+            return "无法切换：无障碍兼容通道未连接，请先点「兼容模式」开启服务"
+        }
+        shotChannel = target
+        shotDetail = "手动切换到 $target"
+        Engine.log("截图通道已切换为 $target（注入通道仍为 $channel）")
+        return shotDetail
+    }
+
+    /** Samples the frame; safe for hardware bitmaps and malformed captures. */
+    fun stats(bitmap: Bitmap): FrameStats {
+        try {
+            val w = bitmap.width; val h = bitmap.height
+            if (w <= 0 || h <= 0) return FrameStats(0.0, 0, 0.0, 0.0, 0L, true)
+            val step = ((minOf(w, h) / 90).coerceAtLeast(1))
+            val colors = HashSet<Int>()
+            var count = 0; var nonBlack = 0; var sum = 0.0; var sumSq = 0.0; var sig = 0L
+            var y = 0
+            while (y < h) {
+                var x = 0
+                while (x < w) {
+                    val c = bitmap.getPixel(x, y)
+                    val r = c and 0xFF; val g = (c shr 8) and 0xFF; val b = (c shr 16) and 0xFF
+                    val lum = (r + g + b) / 3.0
+                    count++; sum += lum; sumSq += lum * lum
+                    if (r + g + b > 24) nonBlack++
+                    colors.add(((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3))
+                    sig = sig * 31 + (c and 0x00FFFFFF)
+                    x += step
+                }
+                y += step
+            }
+            if (count == 0) return FrameStats(0.0, 0, 0.0, 0.0, 0L, true)
+            val mean = sum / count
+            val variance = (sumSq / count) - mean * mean
+            val nb = nonBlack * 100.0 / count
+            val blank = colors.size <= 4 || variance < 2.0 || nb < 1.0
+            return FrameStats(nb, colors.size, mean, variance, sig, blank)
+        } catch (_: Exception) {
+            return FrameStats(0.0, 0, 0.0, 0.0, 0L, true)
+        }
+    }
+
+    /** Persist a frame so the user can send it back for calibration. */
+    fun saveCapture(bitmap: Bitmap, dir: File, name: String): String {
+        return try {
+            val soft = try {
+                if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                else bitmap
+            } catch (_: Exception) { bitmap }
+            val f = File(dir, name)
+            FileOutputStream(f).use { soft.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (soft !== bitmap) soft.recycle()
+            f.absolutePath
+        } catch (e: Exception) { "保存失败：${e.message}" }
     }
 
     private fun isInjectDenied(out: String): Boolean =
@@ -203,12 +335,16 @@ object RootCommand {
     /** Quantified evidence that a tap really reached the game (game animation also causes diff). */
     fun verifyTap(x: Int, y: Int): String {
         val before = capture()
+        val bs = stats(before)
         val result = tap(x, y)
         Thread.sleep(700)
         val after = capture()
+        val as = stats(after)
         val diff = localDiff(before, after, x, y)
         before.recycle(); after.recycle()
-        return "$result；点击区域像素变化 ${"%.2f".format(diff)}%（仅作参考，游戏动画也会产生变化）"
+        return "$result；点击区域像素变化 ${"%.2f".format(diff)}%；" +
+            "前帧 ${bs.summary()} 签名${bs.signature} / 后帧 ${as.summary()} 签名${as.signature}" +
+            "（签名相同说明截图为冻结帧）"
     }
 
     private fun localDiff(a: Bitmap, b: Bitmap, x: Int, y: Int): Double {

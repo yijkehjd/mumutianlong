@@ -82,6 +82,9 @@ class RunnerService : Service() {
         var lastAiAt = 0L
         var lastDoneAt = 0L
         var lastTap = ""
+        var blankFrames = 0
+        var sameSignatureFrames = 0
+        var lastSignature = 0L
         val done = HashMap<String, Int>()
         try {
             Engine.log("=== 引擎启动 ===")
@@ -93,7 +96,7 @@ class RunnerService : Service() {
                 throw e
             }
             val probe = RootCommand.capture()
-            Engine.log("截图通道通过：${probe.width}x${probe.height}（${RootCommand.channel}）")
+            Engine.log("截图通道通过：${probe.width}x${probe.height}（${RootCommand.shotChannel}）${RootCommand.stats(probe).summary()}")
             probe.recycle()
             val enabled = loadEnabled()
             Engine.log("已启用 ${enabled.size} 项任务：" + enabled.joinToString("、") { it.name })
@@ -105,8 +108,28 @@ class RunnerService : Service() {
                 val lines = ocr.read(bitmap)
                 val summary = lines.take(16).joinToString(" | ") { it.text }
                 Engine.lastOcr = summary
-                if (lines.isEmpty()) Engine.log("本帧 OCR 无文字（可能是纯画面/加载中）")
-                else Engine.log("OCR ${lines.size} 行：$summary")
+                val fs = RootCommand.stats(bitmap)
+                if (fs.signature == lastSignature) sameSignatureFrames++ else sameSignatureFrames = 0
+                lastSignature = fs.signature
+                if (lines.isEmpty()) {
+                    Engine.log("本帧 OCR 无文字；${fs.summary()}；截图通道 ${RootCommand.shotChannel}")
+                    if (fs.blank || sameSignatureFrames >= 4) {
+                        blankFrames++
+                        Engine.log("!! 画面疑似空白/冻结（连续 $blankFrames 帧，签名重复 $sameSignatureFrames 帧）")
+                        if (blankFrames >= 3) {
+                            val r = RootCommand.switchShotChannel(RootCommand.SHOT_ACCESS)
+                            Engine.log("尝试切换截图通道：$r（注入通道不受影响）")
+                            blankFrames = 0
+                            sameSignatureFrames = 0
+                        }
+                    } else {
+                        blankFrames = 0
+                        Engine.log("画面有内容但 OCR 无文字：可能是纯图形/艺术字界面，或需校准词表")
+                    }
+                } else {
+                    blankFrames = 0
+                    Engine.log("OCR ${lines.size} 行：$summary")
+                }
 
                 val idx = Engine.taskIndex
                 val task: TaskFlows.Task? = if (idx < enabled.size) enabled[idx] else null

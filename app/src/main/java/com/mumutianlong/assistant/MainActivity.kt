@@ -42,7 +42,7 @@ class MainActivity : Activity() {
         override fun run() {
             statusText.text = "${Engine.status}  |  ${Engine.lastAction.ifBlank { "尚无动作" }}"
             diagText.text = Engine.diagMessage
-            channelText.text = "通道：${RootCommand.channel}"
+            channelText.text = "注入 ${RootCommand.channel} / 截图 ${RootCommand.shotChannel}"
             badge.text = when {
                 Engine.running -> "● 运行中"
                 Engine.diagInject == 2 -> "● 环境异常"
@@ -57,7 +57,8 @@ class MainActivity : Activity() {
             )
             lamp(dotRoot, txtRoot, Engine.diagRoot, "正常", "不可用",
                 if (RootCommand.channel == RootCommand.CH_ACCESS) "兼容通道" else null)
-            lamp(dotCapture, txtCapture, Engine.diagCapture, "正常", "失败")
+            lamp(dotCapture, txtCapture, Engine.diagCapture,
+                if (RootCommand.shotChannel == RootCommand.SHOT_ACCESS) "无障碍截图" else "ROOT截图", "失败")
             lamp(dotOcr, txtOcr, Engine.diagOcr, "正常", "失败")
             lamp(dotInject, txtInject, Engine.diagInject, "已验证", "失败")
             handler.postDelayed(this, 800)
@@ -124,6 +125,24 @@ class MainActivity : Activity() {
             catch (e: Exception) { Engine.log("无法打开无障碍设置：${e.message}") }
         }
         findViewById<View>(R.id.btnAi).setOnClickListener { showAiSettings() }
+        findViewById<View>(R.id.btnShot).setOnClickListener {
+            Engine.log("手动切换截图通道（注入通道保持不变）")
+            Thread {
+                val r = RootCommand.switchShotChannel()
+                Engine.log("切换截图通道结果：$r")
+                if (r.startsWith("无法切换")) {
+                    Engine.log("建议：点「兼容模式」开启无障碍服务后再切，或重新自检")
+                } else {
+                    try {
+                        val b = RootCommand.capture()
+                        val st = RootCommand.stats(b)
+                        Engine.log("新通道实测：${b.width}x${b.height} ${st.summary()}；" +
+                            "保存 ${RootCommand.saveCapture(b, filesDir, "switch_capture.png")}")
+                        b.recycle()
+                    } catch (e: Exception) { Engine.log("新通道实测失败：${e.message}") }
+                }
+            }.start()
+        }
         findViewById<View>(R.id.btnClear).setOnClickListener { Engine.clear(); refreshLog() }
 
         buildTaskList()
@@ -131,7 +150,7 @@ class MainActivity : Activity() {
     }
 
     private fun autoDiagnose() {
-        Thread { Diagnostics.run { line -> Engine.log(line) } }.start()
+        Thread { Diagnostics.run(filesDir) { line -> Engine.log(line) } }.start()
     }
 
     private fun buildTaskList() {
