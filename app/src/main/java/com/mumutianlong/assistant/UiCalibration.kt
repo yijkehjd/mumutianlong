@@ -145,8 +145,30 @@ object UiCalibration {
     const val SCROLL_FROM_Y = 480
     const val SCROLL_TO_Y = 170
     const val SCROLL_DURATION_MS = 2500
-    /** 实测 4 次滚动到底。 */
+    /** 实测 4 次滚动到底；完成的卡片会重排，v7.0 允许更多滚动并反向回退。 */
     const val MAX_SCROLLS = 4
+
+    // ── v7.0 实机控件坐标（_day2 全流程采集）──────────────────────────
+    /** 商店 4 行「购买」按钮 y；x = 735(左列) / 1110(右列)。 */
+    val SHOP_ROW_Y: List<Int> = listOf(196, 326, 423, 542)
+    const val PROMPT_OK_X = 770
+    const val PROMPT_OK_Y = 472
+    const val NPC_GREEN_X = 596
+    const val NPC_GREEN_Y = 390
+    const val BUY_CONFIRM_X = 640
+    const val BUY_CONFIRM_Y = 462
+    const val SUBMIT_X = 640
+    const val SUBMIT_Y = 551
+    const val COMPLETE_X = 974
+    const val COMPLETE_Y = 510
+    const val ZHIZUN_X = 1067
+    const val ZHIZUN_Y = 610
+    const val CHALLENGE_X = 973
+    const val CHALLENGE_Y = 614
+    const val LOTTERY_X = 640
+    const val LOTTERY_Y = 345
+    const val GIFT_USE_X = 890
+    const val GIFT_USE_Y = 510
 
     /** 参加后已观测到的界面按钮。 */
     val ACCEPT_BUTTONS: List<Pair<Int, Int>> = listOf(1095 to 165, 1095 to 245, 1095 to 325, 1095 to 405, 1095 to 485)

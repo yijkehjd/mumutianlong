@@ -1,0 +1,291 @@
+package com.mumutianlong.assistant
+
+import android.graphics.Bitmap
+
+/**
+ * ============================================================================
+ *  v7.0 FLOW ENGINE - EVERY FUTURE VERSION MUST KEEP THE FIXED ENTRY FLOW
+ * ============================================================================
+ *  ① 点顶部「活动」(925,70)
+ *  ② 点「日常活动」标签 (225,95)，其余标签永不参与
+ *  ③ 图标模板在当前屏找目标卡片
+ *  ④ 当前屏没有 -> 长按空白处慢拖上拉 (465,480->465,170, 2500ms)，
+ *     反向 (465,170->465,480, 2500ms) 可回退；快速 swipe 无效
+ *  ⑤ 金色「参加」按钮靠颜色比例动态定位行中心（滚动中间态行位会偏移）
+ *  ⑥ 之后按任务类型走各自的流程分支，游戏自动寻路/战斗，工具只在
+ *     控件出现的那一帧点击，不盲等固定时长
+ *
+ *  Recognition = real-frame widget templates (WidgetBank) + colour ratios,
+ *  NOT OCR (the game's art TTF gives 0 OCR lines and costs ~45s/frame).
+ * ============================================================================
+ */
+class FlowEngine {
+
+    data class Action(
+        val kind: String,              // tap | scroll | wait | skip | done
+        val x: Int = 0, val y: Int = 0,
+        val reason: String = "",
+        val finishTask: Boolean = false,
+        val scrollUp: Boolean = true,
+        val fast: Boolean = false      // ask the loop for the shortest re-check
+    )
+
+    private enum class Mode { NAV, RUN }
+
+    private var mode = Mode.NAV
+    private var curTask = ""
+    private var scrolls = 0
+    private var scrollDirUp = true
+    private var navStep = 0
+    private var needPanel = false
+    private var joinAt = 0L
+    private var phaseAt = 0L
+    private var inDungeon = false
+    private var dungeonAt = 0L
+    private var enteredField = false
+    private var xuanshangRounds = 0
+    private var lotterySeen = false
+    private var lastSig = 0L
+    private var stableSince = 0L
+
+    val stateLabel: String get() = when (mode) {
+        Mode.NAV -> "固定流程" + (if (needPanel) "/重开面板" else "") + "(step$navStep,滚动$scrolls)"
+        Mode.RUN -> "执行中" + (if (inDungeon) "/副本内" else "") + (if (enteredField) "/场景活动" else "")
+    }
+
+    fun reset() {
+        mode = Mode.NAV
+        curTask = ""
+        scrolls = 0
+        scrollDirUp = true
+        navStep = 0
+        needPanel = false
+        joinAt = 0L; phaseAt = 0L
+        inDungeon = false; enteredField = false
+        dungeonAt = 0L
+        xuanshangRounds = 0
+        lotterySeen = false
+        lastSig = 0L; stableSince = 0L
+    }
+
+    private fun tap(x: Int, y: Int, why: String, finish: Boolean = false, fast: Boolean = true) =
+        Action("tap", x, y, why, finish, fast = fast)
+
+    private fun finish(why: String) = Action("done", reason = why, finishTask = true, fast = true)
+
+    private fun wait(why: String, fast: Boolean = false) = Action("wait", reason = why, fast = fast)
+
+    /** Main entry: one decision per captured frame. */
+    fun next(b: Bitmap, task: TaskFlows.Task, now: Long, sig: Long): Action? {
+        if (task.name != curTask) {
+            reset(); curTask = task.name
+            StageJournal.record(task.name, "开始", "v7.0 固定流程：活动→日常活动→查找→慢拖→参加（${task.kind}）")
+        }
+        if (sig == lastSig) { if (stableSince == 0L) stableSince = now } else { stableSince = 0L; lastSig = sig }
+        return when (mode) {
+            Mode.NAV -> nav(b, task, now)
+            Mode.RUN -> run(b, task, now)
+        }
+    }
+
+    // ─────────────────────────── 固定流程 ①~⑤ ───────────────────────────
+    private fun nav(b: Bitmap, task: TaskFlows.Task, now: Long): Action {
+        val daily = WidgetBank.hit("daily_tab", b)
+        val onPage = daily || WidgetBank.ratio(b, 150, 130, 630, 380, 'b', 12) > 0.22
+
+        // Re-opening the 武林悬赏令 panel after a boss fight: fixed entry, then 参加.
+        if (needPanel) {
+            if (WidgetBank.hit("close_panel", b) &&
+                (WidgetBank.hit("zhizun", b) || WidgetBank.hit("claim", b))) {
+                needPanel = false; navStep = 0
+                StageJournal.record(task.name, "重开面板", "已回到武林悬赏令面板")
+                return run(b, task, now)
+            }
+            return when (navStep) {
+                0 -> if (daily) { navStep = 2; nav(b, task, now) }
+                     else { navStep = 1; tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y, "重开面板① 点活动") }
+                1 -> if (daily) { navStep = 2; nav(b, task, now) }
+                     else tap(UiCalibration.DAILY_TAB_X, UiCalibration.DAILY_TAB_Y, "重开面板② 点日常活动")
+                2 -> { navStep = 3; tap(400, 423, "重开面板③ 点武林悬赏令参加") }
+                else -> {
+                    // 过场期间点活动按钮无效；6 秒后面板未出现就重走固定入口
+                    if (now - phaseAt > 6000L) {
+                        phaseAt = now; navStep = 1
+                        return tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y,
+                            "过场结束后重试固定入口① 点活动")
+                    }
+                    wait("等待面板出现（${task.name}）")
+                }
+            }
+        }
+
+        if (!onPage) return tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y, "① 点顶部「活动」进入活动页")
+        if (!daily) return tap(UiCalibration.DAILY_TAB_X, UiCalibration.DAILY_TAB_Y, "② 切到「日常活动」标签")
+
+        val rows = WidgetBank.joinRows(b)
+        val hero = TaskFlows.isHeroName(task.name)
+        var targetRow: WidgetBank.JoinRow? = null
+        var targetName = ""
+        for (r in rows) {
+            val (name, score) = WidgetBank.cardName(b, r.col, r.y)
+            if (score < WidgetBank.TH_ICON) continue
+            val ok = if (hero) name == "英雄副本" || TaskFlows.isHeroName(name)
+                     else name == task.name || task.aliases.any { it == name }
+            if (ok) { targetRow = r; targetName = name; break }
+        }
+        val hitRow = targetRow ?: return if (scrolls < TaskFlows.MAX_SCROLL_STEPS) {
+            scrolls++
+            scrollDirUp = scrolls <= 8
+            val r = if (scrollDirUp) "③④ 当前屏没有「${task.name}」，长按慢拖上拉（第 $scrolls 次）"
+                    else "④ 到底仍未见目标，反向慢拖回退（第 $scrolls 次）"
+            StageJournal.record(task.name, "滚动", r)
+            Action("scroll", UiCalibration.SCROLL_X, UiCalibration.SCROLL_FROM_Y, r,
+                scrollUp = scrollDirUp, fast = true)
+        } else {
+            StageJournal.record(task.name, "跳过", "列表内未找到「${task.name}」")
+            finish("滚动到底仍未找到「${task.name}」，跳过")
+        }
+
+        if (hitRow.done) {
+            StageJournal.record(task.name, "已完成", "卡片盖红章，跳过")
+            return finish("「${task.name}」已盖「已完成」红章，跳过")
+        }
+        if (!hitRow.joinable) return wait("按钮状态不明，等下一帧", fast = true)
+        val jx = UiCalibration.JOIN_COL_X[hitRow.col]
+        StageJournal.record(task.name, "参加", "识别卡片「$targetName」col=${hitRow.col} → 按钮($jx,${hitRow.y}) 金${"%.2f".format(hitRow.gold)}")
+        mode = Mode.RUN
+        joinAt = now; phaseAt = now
+        return tap(jx, hitRow.y, "⑤ 点「${task.name}」的参加 ($jx,${hitRow.y})")
+    }
+
+    // ─────────────────────── 参加后：按类型分支 ─────────────────────────
+    private fun run(b: Bitmap, task: TaskFlows.Task, now: Long): Action {
+        return when (task.kind) {
+            TaskFlows.K_DAILY -> dailyRings(b, task, now)
+            TaskFlows.K_XUANSHANG -> xuanshang(b, task, now)
+            else -> common(b, task, now)
+        }
+    }
+
+    /** 老三环/四绝庄/燕子坞/缥缈峰/英雄本/决战少室山/夺宝马贼/反贼入侵 */
+    private fun common(b: Bitmap, task: TaskFlows.Task, now: Long): Action {
+        val elapsed = now - joinAt
+        val greens = WidgetBank.score("green_npc", b)
+        val closeNpc = WidgetBank.score("close_npc", b)
+        val popup = WidgetBank.score("gift_use", b) >= WidgetBank.TH ||
+            WidgetBank.score("close_reward", b) >= WidgetBank.TH
+        val prompt = (WidgetBank.score("go", b) >= WidgetBank.TH && WidgetBank.score("match", b) >= WidgetBank.TH) ||
+            (WidgetBank.score("confirm", b) >= WidgetBank.TH && WidgetBank.score("cancel", b) >= WidgetBank.TH)
+
+        // 首领挑战面板（决战少室山）必须先点「挑战」才真正进副本
+        if (task.kind == TaskFlows.K_DIRECT && WidgetBank.score("challenge", b) >= WidgetBank.TH) {
+            inDungeon = true; dungeonAt = now; phaseAt = now
+            StageJournal.record(task.name, "挑战", "首领挑战面板 → 点挑战 (973,614)")
+            return tap(973, 614, "点「挑战」进入少室山副本")
+        }
+
+        // 提示框：右侧永远是确认键（立刻前往 / 确定）
+        if (prompt) {
+            phaseAt = now
+            StageJournal.record(task.name, "提示框", "点右侧确认 (770,472)")
+            return tap(770, 472, "⑥ 提示框点「立刻前往/确定」(770,472)")
+        }
+
+        // NPC 对话页绿色按钮：副本/活动入口
+        if (greens >= WidgetBank.TH_GREEN || (closeNpc >= WidgetBank.TH && WidgetBank.score("complete", b) < WidgetBank.TH)) {
+            // 场景活动结束信号：点过进入按钮后再次回到 NPC 对话页
+            if (task.kind == TaskFlows.K_FIELD && enteredField && now - phaseAt > 45000L) {
+                StageJournal.record(task.name, "完成", "场景活动结束，回到 NPC 对话页")
+                return finish("场景活动结束（回到 NPC 对话页）")
+            }
+            inDungeon = true; dungeonAt = now; phaseAt = now
+            if (task.kind == TaskFlows.K_FIELD) enteredField = true
+            StageJournal.record(task.name, "NPC对话", "点绿色按钮 (596,390) 绿${"%.2f".format(greens)}")
+            return tap(596, 390, "⑦ 点 NPC 绿色进入按钮 (596,390)")
+        }
+
+        // 奖励弹窗：副本通关后的收尾；刚进副本早期弹的小奖励只关闭
+        if (popup) {
+            if (inDungeon && now - dungeonAt > TaskFlows.DUNGEON_MIN_MS) {
+                StageJournal.record(task.name, "通关", "出现奖励弹窗，关闭并判定完成")
+                return tap(890, 510, "⑧ 通关奖励弹窗点「使用」收尾", finish = true)
+            }
+            phaseAt = now
+            return tap(890, 510, "关闭早期奖励弹窗")
+        }
+
+        // 场景内自动活动：画面长期静止即认为结束
+        if (task.kind == TaskFlows.K_FIELD && enteredField && stableSince > 0L &&
+            now - stableSince > TaskFlows.FIELD_STILL_MS && now - phaseAt > 60000L) {
+            return finish("场景活动画面静止，判定结束")
+        }
+        if (elapsed > TaskFlows.MAX_TASK_MS) return finish("超时保护，结束「${task.name}」")
+        return wait("等待游戏自动寻路/战斗（${task.name}）")
+    }
+
+    /** 每日任务 10 环：只在控件出现的那一帧点击 */
+    private fun dailyRings(b: Bitmap, task: TaskFlows.Task, now: Long): Action {
+        if (WidgetBank.score("lottery", b) >= WidgetBank.TH) {
+            lotterySeen = true
+            StageJournal.record(task.name, "抽奖", "10/10 环完成，点点击抽奖")
+            return tap(640, 345, "10 环转盘：点「点击抽奖」")
+        }
+        if (lotterySeen && WidgetBank.score("gift_use", b) >= WidgetBank.TH) {
+            StageJournal.record(task.name, "完成", "每日任务礼包使用，全部结束")
+            return tap(890, 510, "每日任务礼包点「使用」", finish = true)
+        }
+        if (WidgetBank.score("buy_ok", b) >= WidgetBank.TH) return tap(640, 462, "购买确认框：点「确定」")
+        if (WidgetBank.score("submit", b) >= WidgetBank.TH) return tap(640, 551, "提交道具框：点「提交」")
+        if (WidgetBank.score("complete", b) >= WidgetBank.TH) return tap(974, 510, "拜访环：点「完成任务」领奖")
+        val need = WidgetBank.needTag(b)
+        if (need != null) {
+            val x = if (need.first == 0) 735 else 1110
+            val y = UiCalibration.SHOP_ROW_Y[need.second]
+            StageJournal.record(task.name, "商店", "需要角标 col=${need.first} row=${need.second} → 购买($x,$y)")
+            return tap(x, y, "商店：点高亮「需要」行的购买 ($x,$y)")
+        }
+        if (WidgetBank.score("green_npc", b) >= WidgetBank.TH_GREEN) return tap(596, 390, "绿色任务按钮 (596,390)")
+        if (now - joinAt > TaskFlows.MAX_TASK_MS) return finish("每日任务超时保护，结束")
+        return wait("每日任务：等待自动寻路/采集/战斗")
+    }
+
+    /** 武林悬赏令：只接至尊，结束领奖，循环下一轮 */
+    private fun xuanshang(b: Bitmap, task: TaskFlows.Task, now: Long): Action {
+        if (needPanel) return nav(b, task, now)
+        val claim = WidgetBank.score("claim", b)
+        val zhizun = WidgetBank.score("zhizun", b)
+        val costConfirm = WidgetBank.score("confirm", b) >= WidgetBank.TH &&
+            WidgetBank.score("cancel", b) >= WidgetBank.TH
+        val green = WidgetBank.score("green_npc", b)
+        val popup = WidgetBank.score("gift_use", b) >= WidgetBank.TH ||
+            WidgetBank.score("close_reward", b) >= WidgetBank.TH
+
+        when {
+            claim >= WidgetBank.TH -> {
+                xuanshangRounds++
+                phaseAt = now
+                StageJournal.record(task.name, "领奖", "第 $xuanshangRounds 轮领取奖赏 (1067,610)")
+                if (xuanshangRounds >= 5) return tap(1067, 610, "最后一轮「领取奖赏」", finish = true)
+                return tap(1067, 610, "至尊卡点「领取奖赏」")
+            }
+            zhizun >= WidgetBank.TH -> {
+                phaseAt = now
+                StageJournal.record(task.name, "揭榜", "点至尊「100 揭榜」(1067,610)")
+                return tap(1067, 610, "接至尊悬赏令「100 揭榜」")
+            }
+            costConfirm -> {
+                phaseAt = now
+                return tap(770, 472, "确认「是否花费100揭取至尊悬赏令」")
+            }
+            green >= WidgetBank.TH_GREEN -> {
+                phaseAt = now
+                needPanel = true; navStep = 0
+                StageJournal.record(task.name, "BOSS对话", "点绿色「[至尊悬赏令]」后需重开面板领奖")
+                return tap(596, 390, "BOSS 对话页点绿色按钮")
+            }
+            popup -> return tap(890, 510, "关闭奖励弹窗")
+        }
+        if (now - joinAt > TaskFlows.MAX_TASK_MS) return finish("武林悬赏令超时保护，结束")
+        return wait("武林悬赏令：等待自动寻路/战斗/过场")
+    }
+}

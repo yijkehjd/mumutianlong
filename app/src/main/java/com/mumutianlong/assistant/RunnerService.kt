@@ -12,11 +12,13 @@ import android.os.SystemClock
 import kotlin.random.Random
 
 /**
- * v6.0 main loop: real-frame icon template matching + the FIXED daily flow.
- * No OCR on the hot path (the game's TTF art fonts give 0 lines and cost ~45s/frame).
+ * v7.0 main loop: widget-template recognition + event-driven short polling.
  *
- * Fixed flow lives in DailyNavigator and must be kept in every future version:
- * 活动 → 日常活动 → find card → long-press slow drag if absent → 参加.
+ * Fixed flow (活动 → 日常活动 → find card → long-press slow drag → 参加)
+ * lives in FlowEngine and MUST be kept in every future version.
+ *
+ * No OCR and no fixed 45s blind waits: after each click the next frame is
+ * checked in ~200ms, so the tool reacts as soon as a widget appears.
  */
 class RunnerService : Service() {
 
@@ -40,6 +42,7 @@ class RunnerService : Service() {
         super.onCreate()
         Engine.attach(filesDir)
         StageJournal.attach(filesDir)
+        WidgetBank.init(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel("runner", "任务运行", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -79,102 +82,109 @@ class RunnerService : Service() {
     }
 
     private fun loop() {
-        val matcher = IconMatcher(this)
-        val nav = DailyNavigator(matcher)
+        val flow = FlowEngine()
         val enabled = loadEnabled()
-        val done = HashMap<String, Int>()
         var lastClickAt = 0L
         var lastTapKey = ""
         var lastStatus = ""
+        var lastSig = 0L
         try {
-            Engine.log("=== 引擎启动（v6.0 · 实机图标模板 + 固定流程）===")
-            Engine.log("固定流程：① 点活动 → ② 日常活动 → ③ 找卡片 → ④ 没有就长按慢拖滚动 → ⑥ 点参加")
-            Engine.log("图标模板 ${matcher.templateCount} 张（1280×720 实机裁切）；OCR 仅用于诊断，不在主循环")
-            try {
-                Engine.log("操作通道：${RootCommand.ensureChannel()}")
-            } catch (e: Exception) {
-                Engine.log("!! 无可用操作通道：${e.message}")
-                throw e
-            }
+            Engine.log("=== 引擎启动（v7.0 · 实机控件模板 + 固定流程 + 事件驱动）===")
+            Engine.log("固定流程：① 点活动 → ② 日常活动 → ③ 找卡片 → ④ 没有就长按慢拖滚动 → ⑤ 点参加")
+            Engine.log("控件模板 ${WidgetBank.count} 张 + 卡片图标 ${WidgetBank.iconCount} 张（1280×720 实机裁切）；OCR 不在主循环")
+            try { Engine.log("操作通道：${RootCommand.ensureChannel()}") }
+            catch (e: Exception) { Engine.log("!! 无可用操作通道：${e.message}"); throw e }
             val probe = RootCommand.capture()
             Engine.log("截图通道通过：${probe.width}x${probe.height}（${RootCommand.shotChannel}）${RootCommand.stats(probe).summary()}")
             probe.recycle()
-            Engine.log("已启用 ${enabled.size} 项任务：" + enabled.joinToString("、") { it.name })
+            Engine.log("已启用 ${enabled.size} 项任务：" + enabled.joinToString("、") { "${it.name}[${it.kind}]" })
             Engine.log("英雄轮换槽位候选：${TaskFlows.HERO_CANDIDATES.joinToString("、")}（按当日实际显示识别）")
 
             while (Engine.running) {
-                val bitmap = RootCommand.capture()
+                val raw = RootCommand.capture()
+                val bitmap = WidgetBank.soft(raw)
                 val now = SystemClock.elapsedRealtime()
                 val idx = Engine.taskIndex
                 val task: TaskFlows.Task? = if (idx < enabled.size) enabled[idx] else null
                 if (task == null) {
                     Engine.log("=== 全部 ${enabled.size} 项任务已完成，自动停止 ===")
-                    bitmap.recycle()
+                    if (bitmap !== raw) bitmap.recycle()
+                    raw.recycle()
                     break
                 }
+                val st = RootCommand.stats(bitmap)
+                val sig = st.signature
+                val changed = sig != lastSig
+                lastSig = sig
 
-                val onPage = VisualDetector.isActivityPage(bitmap)
-                val daily = onPage && VisualDetector.isDailyTab(bitmap)
-                val hits = if (onPage) matcher.find(bitmap) else emptyList()
-                val joinStates = if (daily) VisualDetector.joinGrid(bitmap) else emptyList()
-                Engine.lastOcr = if (hits.isEmpty()) "视觉识别：当前屏无模板命中"
-                else "视觉识别：" + hits.joinToString(" | ") { "${it.name}(${"%.2f".format(it.score)})" }
-                val status = "运行中：${task.name} (${idx + 1}/${enabled.size}) [${nav.stateLabel}]" +
-                    if (onPage) " [活动页${if (daily) "/日常" else ""} 命中${hits.size}卡 参加${joinStates.count { it.state == "参加" }} 已完成${joinStates.count { it.state == "已完成" }}]" else ""
+                val status = "运行中：${task.name} (${idx + 1}/${enabled.size}) [${flow.stateLabel}]" +
+                    if (WidgetBank.hit("daily_tab", bitmap)) " [日常活动页]" else ""
                 Engine.status = status
-                if (status != lastStatus) {
-                    lastStatus = status
-                    Engine.log(status)
-                }
+                Engine.scene = flow.stateLabel
+                Engine.lastOcr = "视觉识别：模板${WidgetBank.count}张 · 帧签名$sig"
+                if (status != lastStatus) { lastStatus = status; Engine.log(status) }
 
-                val action = nav.next(bitmap, task, now)
+                var sleep = if (changed) TaskFlows.CYCLE_FAST_MS else TaskFlows.CYCLE_MS
+                val action = flow.next(bitmap, task, now, sig)
                 if (action != null) {
                     when (action.kind) {
-                        "tap" -> {
-                            val key = "${action.x},${action.y}"
-                            val same = key == lastTapKey
-                            val intervalOk = now - lastClickAt >= TaskFlows.CLICK_INTERVAL_MS
-                            val retryOk = same && now - lastClickAt >= TaskFlows.SAME_TARGET_RETRY_MS
-                            if (intervalOk && (!same || retryOk)) {
-                                val jx = Random.nextInt(-3, 4)
-                                val jy = Random.nextInt(-3, 4)
-                                val x = (action.x + jx).coerceIn(6, bitmap.width - 6)
-                                val y = (action.y + jy).coerceIn(6, bitmap.height - 6)
-                                val r = RootCommand.tap(x, y)
-                                lastClickAt = now
-                                lastTapKey = key
-                                Engine.lastAction = "点击($x,$y) ${action.reason} / $r"
-                                Engine.log("→ ${Engine.lastAction}")
-                            } else {
-                                Engine.log("节流中，暂不点击：${action.reason}")
+                        "tap", "done" -> {
+                            if (action.x != 0 || action.y != 0) {
+                                val key = "${action.x},${action.y}"
+                                val same = key == lastTapKey
+                                val intervalOk = now - lastClickAt >= TaskFlows.CLICK_INTERVAL_MS
+                                val retryOk = same && now - lastClickAt >= TaskFlows.SAME_TARGET_RETRY_MS
+                                if (intervalOk && (!same || retryOk)) {
+                                    val x = (action.x + Random.nextInt(-2, 3)).coerceIn(6, bitmap.width - 6)
+                                    val y = (action.y + Random.nextInt(-2, 3)).coerceIn(6, bitmap.height - 6)
+                                    val r = RootCommand.tap(x, y)
+                                    lastClickAt = now; lastTapKey = key
+                                    Engine.lastAction = "点击($x,$y) ${action.reason} / $r"
+                                    Engine.log("→ ${Engine.lastAction}")
+                                    sleep = TaskFlows.CYCLE_FAST_MS
+                                } else {
+                                    Engine.log("节流中，暂不点击：${action.reason}")
+                                    sleep = TaskFlows.CYCLE_FAST_MS
+                                }
+                            }
+                            if (action.finishTask) {
+                                Engine.taskIndex = idx + 1
+                                Engine.log("任务「${task.name}」完成，进入下一项：" +
+                                    if (idx + 1 < enabled.size) enabled[idx + 1].name else "全部完成")
+                                flow.reset()
                             }
                         }
                         "scroll" -> {
-                            val r = RootCommand.swipe(
+                            val r = if (action.scrollUp) RootCommand.swipe(
                                 UiCalibration.SCROLL_X, UiCalibration.SCROLL_FROM_Y,
                                 UiCalibration.SCROLL_X, UiCalibration.SCROLL_TO_Y,
+                                UiCalibration.SCROLL_DURATION_MS
+                            ) else RootCommand.swipe(
+                                UiCalibration.SCROLL_X, UiCalibration.SCROLL_TO_Y,
+                                UiCalibration.SCROLL_X, UiCalibration.SCROLL_FROM_Y,
                                 UiCalibration.SCROLL_DURATION_MS
                             )
                             Engine.lastAction = "滚动 长按慢拖 ${UiCalibration.SCROLL_DURATION_MS}ms / $r"
                             Engine.log("→ ${Engine.lastAction}；${action.reason}")
+                            sleep = TaskFlows.CYCLE_FAST_MS
                         }
-                        "wait" -> Engine.log("等待：${action.reason}")
-                        "skip" -> Engine.log("跳过：${action.reason}")
+                        "skip" -> {
+                            Engine.log("跳过：${action.reason}")
+                            if (action.finishTask) {
+                                Engine.taskIndex = idx + 1
+                                flow.reset()
+                            }
+                        }
+                        "wait" -> {
+                            if (sleep < TaskFlows.CYCLE_SLOW_MS && !action.fast) sleep = TaskFlows.CYCLE_SLOW_MS
+                        }
                         else -> Engine.log(action.reason)
                     }
-                    if (action.finishTask) {
-                        val n = (done[task.name] ?: 0) + 1
-                        done[task.name] = n
-                        Engine.log("任务「${task.name}」完成 $n/${task.limit}")
-                        if (n >= task.limit) {
-                            Engine.taskIndex = idx + 1
-                            Engine.log("→ 进入下一项：${if (idx + 1 < enabled.size) enabled[idx + 1].name else "全部完成"}")
-                        }
-                        nav.reset()
-                    }
+                    if (action.fast) sleep = TaskFlows.CYCLE_FAST_MS
                 }
-                bitmap.recycle()
-                Thread.sleep(TaskFlows.CYCLE_MS)
+                if (bitmap !== raw) bitmap.recycle()
+                raw.recycle()
+                Thread.sleep(sleep)
             }
         } catch (e: Exception) {
             Engine.log("!! 引擎异常停止：${e.javaClass.simpleName} ${e.message}")

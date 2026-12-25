@@ -5,15 +5,29 @@ package com.mumutianlong.assistant
  * Real dungeon entries live on the 「特别活动」tab, NOT 「限时活动」.
  */
 object TaskFlows {
-    /** v6.0: vision-driven loop, no 3-variant OCR per frame (~45s) any more. */
-    const val CYCLE_MS = 1200L
-    const val CLICK_INTERVAL_MS = 1400L
+    /** v7.0: event-driven short-poll loop. No OCR, no fixed 45s blind waits. */
+    const val CYCLE_MS = 350L
+    const val CYCLE_FAST_MS = 200L
+    const val CYCLE_SLOW_MS = 750L
+    const val CLICK_INTERVAL_MS = 320L
     const val AI_MIN_INTERVAL_MS = 4500L
     const val STALL_LIMIT = 10
     const val RETURN_AFTER_STALL = 8
     const val PHASE_TIMEOUT_MS = 120000L
     /** The same target may be tapped again after this long (recovery taps must retry). */
-    const val SAME_TARGET_RETRY_MS = 6000L
+    const val SAME_TARGET_RETRY_MS = 1500L
+    /** v7.0 flow budgets. */
+    const val MAX_SCROLL_STEPS = 14
+    const val DUNGEON_MIN_MS = 40000L
+    const val FIELD_STILL_MS = 9000L
+    const val MAX_TASK_MS = 600000L
+
+    /** Post-join branch kinds, derived from the 10 captured real runs. */
+    const val K_DUNGEON = "DUNGEON"      // 参加→提示框→NPC绿按钮→副本→通关弹窗
+    const val K_DIRECT = "DIRECT"        // 决战少室山：无提示框→首领挑战面板→挑战
+    const val K_FIELD = "FIELD"          // 夺宝马贼/反贼入侵：场景内自动，无副本倒计时
+    const val K_DAILY = "DAILY"          // 每日任务：10 环控件循环
+    const val K_XUANSHANG = "XUANSHANG"  // 武林悬赏令：至尊揭榜→领奖循环
     /** Consecutive zero-line OCR frames before coordinate fallback takes over. */
     const val SCRIPT_ZERO_OCR_FRAMES = 2
     const val PREF_TASKS = "enabled_tasks"
@@ -29,7 +43,9 @@ object TaskFlows {
         /** >0 = open-world auto-path task: wait a round, then return via top 「活动」. */
         val fieldTimeoutMs: Long = 0L,
         /** 参加 leads to an NPC dialog that must be accepted with 「领取每日任务」. */
-        val dialogAccept: Boolean = false
+        val dialogAccept: Boolean = false,
+        /** v7.0 post-join branch; see K_* constants. */
+        val kind: String = K_DUNGEON
     )
 
     /**
@@ -48,16 +64,16 @@ object TaskFlows {
     val ALL: List<Task> = listOf(
         Task("夺宝马贼", "夺宝马贼",
             listOf("夺宝马贼(单倍)", "夺宝马贼（单倍）", "夺宝马贼(多倍)", "夺宝马贼", "马贼"), 15,
-            fieldTimeoutMs = 90000L),
-        Task("每日任务", "每日任务", listOf("每日任务", "日常任务"), 10, dialogAccept = true),
-        Task("决战少室山", "每日副本", listOf("决战少室山", "少室山"), 1),
-        Task("武林悬赏令", "每日副本", listOf("武林悬赏令", "悬赏令"), 5),
-        Task("老三环", "每日副本", listOf("老三环"), 1),
-        Task("四绝庄", "每日副本", listOf("四绝庄"), 1),
-        Task("燕子坞", "每日副本", listOf("燕子坞"), 1),
-        Task("缥缈峰", "每日副本", listOf("缥缈峰"), 1),
-        Task("反贼入侵", "每日副本", listOf("反贼入侵"), 10),
-        Task("英雄副本", "英雄轮换槽位", HERO_CANDIDATES + listOf("英雄副本"), 1)
+            fieldTimeoutMs = 90000L, kind = K_FIELD),
+        Task("每日任务", "每日任务", listOf("每日任务", "日常任务"), 10, dialogAccept = true, kind = K_DAILY),
+        Task("决战少室山", "每日副本", listOf("决战少室山", "少室山"), 1, kind = K_DIRECT),
+        Task("武林悬赏令", "每日副本", listOf("武林悬赏令", "悬赏令"), 5, kind = K_XUANSHANG),
+        Task("老三环", "每日副本", listOf("老三环"), 1, kind = K_DUNGEON),
+        Task("四绝庄", "每日副本", listOf("四绝庄"), 1, kind = K_DUNGEON),
+        Task("燕子坞", "每日副本", listOf("燕子坞"), 1, kind = K_DUNGEON),
+        Task("缥缈峰", "每日副本", listOf("缥缈峰"), 1, kind = K_DUNGEON),
+        Task("反贼入侵", "每日副本", listOf("反贼入侵"), 10, kind = K_FIELD),
+        Task("英雄副本", "英雄轮换槽位", HERO_CANDIDATES + listOf("英雄副本"), 1, kind = K_DUNGEON)
     )
 
     // Ordered by priority: the first matching keyword wins.
