@@ -202,7 +202,6 @@ class MainActivity : Activity() {
                 .putStringSet(TaskFlows.PREF_TASKS, all).apply()
             all
         }
-        var lastGroup = ""
         var row: LinearLayout? = null
         var col = 0
         fun newRow(): LinearLayout {
@@ -216,17 +215,6 @@ class MainActivity : Activity() {
             return r
         }
         for (t in TaskFlows.ALL) {
-            if (t.group != lastGroup) {
-                lastGroup = t.group
-                row = null; col = 0
-                val header = TextView(this).apply {
-                    text = "— $lastGroup —"
-                    textSize = 10f
-                    setTextColor(getColor(R.color.cyan))
-                    setPadding(0, dp(3), 0, 0)
-                }
-                taskContainer.addView(header)
-            }
             if (col == 0) row = newRow()
             val cb = CheckBox(this).apply {
                 text = "${t.name}  ×${t.limit}  [${kindLabel(t.kind)}]"
