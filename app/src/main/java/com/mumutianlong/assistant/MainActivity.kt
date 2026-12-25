@@ -203,28 +203,45 @@ class MainActivity : Activity() {
             all
         }
         var lastGroup = ""
+        var row: LinearLayout? = null
+        var col = 0
+        fun newRow(): LinearLayout {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+            taskContainer.addView(r)
+            return r
+        }
         for (t in TaskFlows.ALL) {
             if (t.group != lastGroup) {
                 lastGroup = t.group
+                row = null; col = 0
                 val header = TextView(this).apply {
                     text = "— $lastGroup —"
                     textSize = 10f
                     setTextColor(getColor(R.color.cyan))
-                    setPadding(0, dp(5), 0, dp(1))
+                    setPadding(0, dp(3), 0, 0)
                 }
                 taskContainer.addView(header)
             }
+            if (col == 0) row = newRow()
             val cb = CheckBox(this).apply {
                 text = "${t.name}  ×${t.limit}  [${kindLabel(t.kind)}]"
                 textSize = 11f
                 setTextColor(getColor(R.color.text))
                 buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
                 isChecked = saved.contains(t.name)
+                minimumHeight = 0
                 setPadding(dp(2), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnCheckedChangeListener { _, _ -> saveChecks() }
             }
+            row!!.addView(cb)
             checks.add(cb)
-            taskContainer.addView(cb)
+            col = (col + 1) % 2
         }
         updateCount()
     }

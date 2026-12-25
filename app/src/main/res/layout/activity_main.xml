@@ -239,12 +239,57 @@
                     android:textColor="@color/dim" />
             </LinearLayout>
 
-            <!-- Task queue -->
+            <!-- Task picking lives in the right column so it is never pushed
+                 off-screen by the fixed-height control buttons. -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_card"
+                android:padding="10dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="使用说明"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="① 右侧勾选今天要做的任务\n② 点「开始任务」后切回游戏\n③ 已做过的任务不勾选即可跳过\n④ 运行中可点「跳过当前」\n⑤ 固定流程：活动 → 日常活动 → 找卡片 → 慢拖 → 参加"
+                    android:textSize="10sp"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/dim" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/footText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="日志：/sdcard/Android/data/com.mumutianlong.assistant/files/mumutianlong.log"
+                android:textSize="9sp"
+                android:textColor="@color/dim" />
+        </LinearLayout>
+
+        <!-- Right column: task picker on top, log below -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:orientation="vertical">
+
+            <!-- Task picker -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:background="@drawable/bg_card"
                 android:padding="10dp">
@@ -260,7 +305,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="任务勾选 · 取消勾选即跳过"
-                        android:textSize="12sp"
+                        android:textSize="13sp"
                         android:textStyle="bold"
                         android:textColor="@color/text" />
 
@@ -285,47 +330,23 @@
                     <Button android:id="@+id/btnSkip" style="@style/GhostButton" android:layout_height="30dp" android:layout_marginStart="4dp" android:text="跳过当前" />
                 </LinearLayout>
 
-                <TextView
+                <LinearLayout
+                    android:id="@+id/taskContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="已做过的任务取消勾选即可；运行中可点「跳过当前」"
-                    android:textSize="9sp"
-                    android:textColor="@color/dim" />
-
-                <ScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
                     android:layout_marginTop="4dp"
-                    android:scrollbars="none">
-                    <LinearLayout
-                        android:id="@+id/taskContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical" />
-                </ScrollView>
+                    android:orientation="vertical" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/footText"
+            <!-- Log panel -->
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="日志：/sdcard/Android/data/com.mumutianlong.assistant/files/mumutianlong.log"
-                android:textSize="9sp"
-                android:textColor="@color/dim" />
-        </LinearLayout>
-
-        <!-- Log panel -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:layout_marginStart="10dp"
-            android:orientation="vertical"
-            android:background="@drawable/bg_card"
-            android:padding="12dp">
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_card"
+                android:padding="12dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -359,6 +380,7 @@
                     android:lineSpacingExtra="3dp"
                     android:textColor="@color/log_text" />
             </ScrollView>
+        </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
