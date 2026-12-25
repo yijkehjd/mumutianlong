@@ -17,7 +17,7 @@ object TaskFlows {
     /** The same target may be tapped again after this long (recovery taps must retry). */
     const val SAME_TARGET_RETRY_MS = 1500L
     /** v7.0 flow budgets. */
-    const val MAX_SCROLL_STEPS = 14
+    const val MAX_SCROLL_STEPS = 10
     const val DUNGEON_MIN_MS = 40000L
     const val FIELD_STILL_MS = 9000L
     const val MAX_TASK_MS = 600000L
@@ -31,6 +31,8 @@ object TaskFlows {
     /** Consecutive zero-line OCR frames before coordinate fallback takes over. */
     const val SCRIPT_ZERO_OCR_FRAMES = 2
     const val PREF_TASKS = "enabled_tasks"
+    /** True once the user (or first launch) has written PREF_TASKS; empty set then means "none". */
+    const val PREF_TASKS_INIT = "enabled_tasks_init"
     const val PREF_SCRIPT = "script_fallback"
 
     data class Task(

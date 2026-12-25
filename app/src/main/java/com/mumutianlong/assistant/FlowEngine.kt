@@ -135,20 +135,20 @@ class FlowEngine {
         }
         val hitRow = targetRow ?: return if (scrolls < TaskFlows.MAX_SCROLL_STEPS) {
             scrolls++
-            scrollDirUp = scrolls <= 8
+            scrollDirUp = scrolls <= 7
             val r = if (scrollDirUp) "③④ 当前屏没有「${task.name}」，长按慢拖上拉（第 $scrolls 次）"
                     else "④ 到底仍未见目标，反向慢拖回退（第 $scrolls 次）"
             StageJournal.record(task.name, "滚动", r)
             Action("scroll", UiCalibration.SCROLL_X, UiCalibration.SCROLL_FROM_Y, r,
                 scrollUp = scrollDirUp, fast = true)
         } else {
-            StageJournal.record(task.name, "跳过", "列表内未找到「${task.name}」")
-            finish("滚动到底仍未找到「${task.name}」，跳过")
+            StageJournal.record(task.name, "跳过", "列表内未找到「${task.name}」（可能今日已完成或未开放）")
+            finish("「${task.name}」今日已完成/未开放，滚完列表后跳过")
         }
 
         if (hitRow.done) {
-            StageJournal.record(task.name, "已完成", "卡片盖红章，跳过")
-            return finish("「${task.name}」已盖「已完成」红章，跳过")
+            StageJournal.record(task.name, "已完成", "卡片盖红章，自动跳过")
+            return finish("「${task.name}」已盖「已完成」红章，自动跳过（无需勾选取消）")
         }
         if (!hitRow.joinable) return wait("按钮状态不明，等下一帧", fast = true)
         val jx = UiCalibration.JOIN_COL_X[hitRow.col]

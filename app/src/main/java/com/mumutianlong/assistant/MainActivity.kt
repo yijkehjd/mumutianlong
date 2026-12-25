@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var txtOcr: TextView
     private lateinit var txtInject: TextView
     private lateinit var taskContainer: LinearLayout
+    private lateinit var taskCount: TextView
     private lateinit var btnScript: android.widget.Button
 
     private val checks = ArrayList<CheckBox>()
@@ -99,6 +100,7 @@ class MainActivity : Activity() {
         txtOcr = findViewById(R.id.txtOcr)
         txtInject = findViewById(R.id.txtInject)
         taskContainer = findViewById(R.id.taskContainer)
+        taskCount = findViewById(R.id.taskCount)
         btnScript = findViewById(R.id.btnScript)
         updateScriptButton()
 
@@ -153,6 +155,16 @@ class MainActivity : Activity() {
             }.start()
         }
         findViewById<View>(R.id.btnClear).setOnClickListener { Engine.clear(); refreshLog() }
+        findViewById<View>(R.id.btnAll).setOnClickListener { setAll(true) }
+        findViewById<View>(R.id.btnNone).setOnClickListener { setAll(false) }
+        findViewById<View>(R.id.btnSkip).setOnClickListener {
+            if (!Engine.running) {
+                Engine.log("当前未运行，无需跳过")
+            } else {
+                Engine.log("点击「跳过当前」：立即结束当前任务，进入下一项")
+                RunnerService.skipCurrent(this)
+            }
+        }
 
         buildTaskList()
         autoDiagnose()
@@ -170,8 +182,26 @@ class MainActivity : Activity() {
         Thread { Diagnostics.run(filesDir) { line -> Engine.log(line) } }.start()
     }
 
+    private fun kindLabel(kind: String): String = when (kind) {
+        TaskFlows.K_DAILY -> "每日10环"
+        TaskFlows.K_XUANSHANG -> "至尊循环"
+        TaskFlows.K_DIRECT -> "首领"
+        TaskFlows.K_FIELD -> "场景"
+        else -> "副本"
+    }
+
     private fun buildTaskList() {
-        val saved: Set<String> = prefs.getStringSet(TaskFlows.PREF_TASKS, null) ?: emptySet()
+        // First launch = all selected. Afterwards an EMPTY set really means
+        // "user unchecked everything", so it must never fall back to all.
+        val initialized = prefs.getBoolean(TaskFlows.PREF_TASKS_INIT, false)
+        val saved: Set<String> = if (initialized)
+            prefs.getStringSet(TaskFlows.PREF_TASKS, null) ?: emptySet()
+        else {
+            val all = TaskFlows.ALL.map { it.name }.toSet()
+            prefs.edit().putBoolean(TaskFlows.PREF_TASKS_INIT, true)
+                .putStringSet(TaskFlows.PREF_TASKS, all).apply()
+            all
+        }
         var lastGroup = ""
         for (t in TaskFlows.ALL) {
             if (t.group != lastGroup) {
@@ -185,23 +215,41 @@ class MainActivity : Activity() {
                 taskContainer.addView(header)
             }
             val cb = CheckBox(this).apply {
-                text = "${t.name}    ×${t.limit}"
+                text = "${t.name}  ×${t.limit}  [${kindLabel(t.kind)}]"
                 textSize = 11f
                 setTextColor(getColor(R.color.text))
                 buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
-                isChecked = saved.isEmpty() || saved.contains(t.name)
+                isChecked = saved.contains(t.name)
                 setPadding(dp(2), 0, 0, 0)
                 setOnCheckedChangeListener { _, _ -> saveChecks() }
             }
             checks.add(cb)
             taskContainer.addView(cb)
         }
+        updateCount()
+    }
+
+    private fun setAll(on: Boolean) {
+        for (cb in checks) cb.isChecked = on
+        saveChecks()
+        Engine.log("任务勾选：${if (on) "全选" else "全不选"}，共 ${checks.count { it.isChecked }} 项")
+    }
+
+    private fun updateCount() {
+        val n = checks.count { it.isChecked }
+        taskCount.text = "已选 $n/${checks.size}"
+        taskCount.setTextColor(getColor(if (n == 0) R.color.red else R.color.accent))
     }
 
     private fun saveChecks() {
         val set = HashSet<String>()
         for (i in checks.indices) if (checks[i].isChecked) set.add(TaskFlows.ALL[i].name)
-        prefs.edit().putStringSet(TaskFlows.PREF_TASKS, set).apply()
+        prefs.edit()
+            .putBoolean(TaskFlows.PREF_TASKS_INIT, true)
+            .putStringSet(TaskFlows.PREF_TASKS, set)
+            .apply()
+        updateCount()
+        if (Engine.running) Engine.log("勾选已保存（运行中改动在下次「开始」生效；要立即跳过请点「跳过当前」）")
     }
 
     private fun showAiSettings() {

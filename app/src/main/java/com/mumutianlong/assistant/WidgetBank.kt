@@ -69,11 +69,14 @@ object WidgetBank {
         "xuanshang" to "武林悬赏令", "yanziwu" to "燕子坞", "piaomiao" to "缥缈峰",
         "fanzei" to "反贼入侵", "laosanhuan" to "老三环", "sijue" to "四绝庄",
         "hero" to "英雄副本", "hero_piaomiao" to "英雄副本",
-        "banghui" to "帮会任务", "tianque" to "天阙争锋", "tianming" to "天命四绝庄"
+        "banghui" to "帮会任务", "jianghu" to "江湖历练",
+        "fenjin" to "分金定穴", "yuanwang" to "一千零一个愿望",
+        "tianque" to "天阙争锋", "tianming" to "天命四绝庄"
     )
-    /** Icon boxes start at these x; top = join-row centre - 75 (v6 calibration). */
+    /** Icon boxes start at these x; top = join-row centre - 40 (v7.1 real-frame calibration). */
     private val ICON_COL_X = intArrayOf(155, 480)
     private const val ICON_BOX = 75
+    private const val ICON_TOP_OFFSET = 40
 
     fun init(ctx: Context) {
         val out = HashMap<String, Tpl>()
@@ -216,7 +219,7 @@ object WidgetBank {
         return if (n == 0) 0.0 else hits * 1.0 / n
     }
 
-    /** Gold 「参加」/ red 「已完成」 rows; y scans continuously so scroll mid-states work. */
+    /** Gold 「参加」 / red 「已完成」 rows; y scans continuously so scroll mid-states work. */
     data class JoinRow(val col: Int, val y: Int, val gold: Double, val red: Double) {
         val done: Boolean get() = red > 0.10
         val joinable: Boolean get() = gold > 0.45 && !done
@@ -237,7 +240,11 @@ object WidgetBank {
             var y = 160
             while (y <= 580) {
                 val g = ratio(b, x, y, 80, 36, 'g', 4)
-                if (g > 0.45) {
+                // 「已完成」cards wear a red stamp on the very same plaque;
+                // keep them as rows so a finished task is skipped instantly
+                // instead of scrolling the whole list for nothing.
+                val r = if (g <= 0.45) ratio(b, x, y, 80, 36, 'r', 4) else 0.0
+                if (g > 0.45 || r > 0.10) {
                     if (seg.isNotEmpty() && y - seg.last() > 8) flush()
                     seg.add(y)
                 } else flush()
@@ -249,12 +256,13 @@ object WidgetBank {
     }
 
     /**
-     * Name of the card on a given gold-button row. The icon box top is exactly
-     * (join-row centre - 75), verified on 14 real activity screens, so this
-     * works through every scroll mid-state without a full-image search.
+     * Name of the card on a given gold/red-button row. The full 75px icon sits
+     * at (join-row centre - 40); v7.0 used -75 and only captured the card's top
+     * border plus half the icon, which misread 帮会任务 as 每日任务.
      */
     fun cardName(b: Bitmap, col: Int, joinY: Int): Pair<String, Double> {
-        val v = vector(b, ICON_COL_X[col], joinY - 75, ICON_BOX, ICON_BOX) ?: return "" to 0.0
+        val v = vector(b, ICON_COL_X[col], joinY - ICON_TOP_OFFSET, ICON_BOX, ICON_BOX)
+            ?: return "" to 0.0
         var best = 0.0
         var name = ""
         for ((k, t) in icons) {

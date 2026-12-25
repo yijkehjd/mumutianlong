@@ -29,7 +29,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
-            android:text="实机模板引擎 · v6.0 · 1280×720"
+            android:text="实机模板引擎 · v7.1 · 1280×720"
             android:textSize="10sp"
             android:textColor="@color/dim" />
 
@@ -249,13 +249,49 @@
                 android:background="@drawable/bg_card"
                 android:padding="10dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="任务队列 · 取消勾选即跳过"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:textColor="@color/text" />
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="任务勾选 · 取消勾选即跳过"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text" />
+
+                    <TextView
+                        android:id="@+id/taskCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="已选 10/10"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/accent" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="30dp"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <Button android:id="@+id/btnAll" style="@style/GhostButton" android:layout_height="30dp" android:text="全选" />
+                    <Button android:id="@+id/btnNone" style="@style/GhostButton" android:layout_height="30dp" android:layout_marginStart="4dp" android:text="全不选" />
+                    <Button android:id="@+id/btnSkip" style="@style/GhostButton" android:layout_height="30dp" android:layout_marginStart="4dp" android:text="跳过当前" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="已做过的任务取消勾选即可；运行中可点「跳过当前」"
+                    android:textSize="9sp"
+                    android:textColor="@color/dim" />
 
                 <ScrollView
                     android:layout_width="match_parent"

@@ -24,6 +24,7 @@ class RunnerService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.mumutianlong.assistant.STOP"
+        const val ACTION_SKIP = "com.mumutianlong.assistant.SKIP"
         fun start(ctx: Context) {
             val i = Intent(ctx, RunnerService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
@@ -31,6 +32,11 @@ class RunnerService : Service() {
         }
         fun stop(ctx: Context) {
             ctx.startService(Intent(ctx, RunnerService::class.java).setAction(ACTION_STOP))
+        }
+        /** Immediately end the current task and advance to the next selected one. */
+        fun skipCurrent(ctx: Context) {
+            if (!Engine.running) return
+            ctx.startService(Intent(ctx, RunnerService::class.java).setAction(ACTION_SKIP))
         }
     }
 
@@ -56,7 +62,13 @@ class RunnerService : Service() {
             Engine.status = "正在停止"
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_SKIP) {
+            Engine.skipRequested = true
+            Engine.log("收到「跳过当前」指令")
+            return START_STICKY
+        }
         if (Engine.running) return START_STICKY
+        Engine.skipRequested = false
         val notification: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, "runner")
         } else {
@@ -75,10 +87,13 @@ class RunnerService : Service() {
 
     private fun loadEnabled(): List<TaskFlows.Task> {
         val prefs = getSharedPreferences("assistant_state", Context.MODE_PRIVATE)
+        val initialized = prefs.getBoolean(TaskFlows.PREF_TASKS_INIT, false)
+        if (!initialized) return TaskFlows.ALL
         val set = prefs.getStringSet(TaskFlows.PREF_TASKS, null) ?: return TaskFlows.ALL
         val out = ArrayList<TaskFlows.Task>()
         for (t in TaskFlows.ALL) if (set.contains(t.name)) out.add(t)
-        return if (out.isEmpty()) TaskFlows.ALL else out
+        // An empty selection is a valid choice ("skip everything"), never fall back to all.
+        return out
     }
 
     private fun loop() {
@@ -89,7 +104,7 @@ class RunnerService : Service() {
         var lastStatus = ""
         var lastSig = 0L
         try {
-            Engine.log("=== 引擎启动（v7.0 · 实机控件模板 + 固定流程 + 事件驱动）===")
+            Engine.log("=== 引擎启动（v7.1 · 实机控件模板 + 固定流程 + 任务勾选/跳过）===")
             Engine.log("固定流程：① 点活动 → ② 日常活动 → ③ 找卡片 → ④ 没有就长按慢拖滚动 → ⑤ 点参加")
             Engine.log("控件模板 ${WidgetBank.count} 张 + 卡片图标 ${WidgetBank.iconCount} 张（1280×720 实机裁切）；OCR 不在主循环")
             try { Engine.log("操作通道：${RootCommand.ensureChannel()}") }
@@ -97,7 +112,14 @@ class RunnerService : Service() {
             val probe = RootCommand.capture()
             Engine.log("截图通道通过：${probe.width}x${probe.height}（${RootCommand.shotChannel}）${RootCommand.stats(probe).summary()}")
             probe.recycle()
-            Engine.log("已启用 ${enabled.size} 项任务：" + enabled.joinToString("、") { "${it.name}[${it.kind}]" })
+            Engine.log("已启用 ${enabled.size}/${TaskFlows.ALL.size} 项任务：" +
+                if (enabled.isEmpty()) "（未勾选任何任务，如需运行请先在界面勾选）"
+                else enabled.joinToString("、") { "${it.name}[${it.kind}]" })
+            Engine.log("未勾选的任务直接跳过；运行中可点界面「跳过当前」立即结束当前任务")
+            if (enabled.isEmpty()) {
+                Engine.log("没有勾选任何任务，引擎停止（不会自动改成全选）")
+                return
+            }
             Engine.log("英雄轮换槽位候选：${TaskFlows.HERO_CANDIDATES.joinToString("、")}（按当日实际显示识别）")
 
             while (Engine.running) {
@@ -116,6 +138,18 @@ class RunnerService : Service() {
                 val sig = st.signature
                 val changed = sig != lastSig
                 lastSig = sig
+
+                if (Engine.skipRequested) {
+                    Engine.skipRequested = false
+                    Engine.taskIndex = idx + 1
+                    flow.reset()
+                    Engine.log("跳过当前「${task.name}」，进入下一项：" +
+                        if (idx + 1 < enabled.size) enabled[idx + 1].name else "全部完成")
+                    if (bitmap !== raw) bitmap.recycle()
+                    raw.recycle()
+                    Thread.sleep(TaskFlows.CYCLE_FAST_MS)
+                    continue
+                }
 
                 val status = "运行中：${task.name} (${idx + 1}/${enabled.size}) [${flow.stateLabel}]" +
                     if (WidgetBank.hit("daily_tab", bitmap)) " [日常活动页]" else ""

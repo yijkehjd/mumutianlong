@@ -11,6 +11,8 @@ object Engine {
     @Volatile var running = false
     @Volatile var status = "未启动"
     @Volatile var taskIndex = 0
+    /** Set by the UI 「跳过当前」button; consumed by RunnerService's loop. */
+    @Volatile var skipRequested = false
     @Volatile var lastOcr = ""
     @Volatile var lastAction = ""
     @Volatile var scene = "未知界面"
