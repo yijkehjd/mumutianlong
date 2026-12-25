@@ -229,7 +229,7 @@ class MainActivity : Activity() {
             }
             row!!.addView(cb)
             checks.add(cb)
-            col = (col + 1) % 2
+            col = (col + 1) % 3
         }
         updateCount()
     }
