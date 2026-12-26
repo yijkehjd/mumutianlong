@@ -5,17 +5,17 @@ package com.mumutianlong.assistant
  * Real dungeon entries live on the 「特别活动」tab, NOT 「限时活动」.
  */
 object TaskFlows {
-    /** v7.3: 实机反馈「每个按钮点击太慢」，整体提速约 2~3 倍（仍是事件驱动短轮询）。 */
-    const val CYCLE_MS = 220L
-    const val CYCLE_FAST_MS = 120L
-    const val CYCLE_SLOW_MS = 400L
-    const val CLICK_INTERVAL_MS = 180L
+    /** v7.5: 所有任务的接取/确认响应再提速（仍是事件驱动短轮询，不改判定逻辑）。 */
+    const val CYCLE_MS = 150L
+    const val CYCLE_FAST_MS = 80L
+    const val CYCLE_SLOW_MS = 250L
+    const val CLICK_INTERVAL_MS = 100L
     const val AI_MIN_INTERVAL_MS = 4500L
     const val STALL_LIMIT = 10
     const val RETURN_AFTER_STALL = 8
     const val PHASE_TIMEOUT_MS = 120000L
-    /** 同一坐标重试间隔：v7.2 的 1500ms 让重复按钮每 2 秒才点一次，实测太慢。 */
-    const val SAME_TARGET_RETRY_MS = 500L
+    /** 同一坐标重试间隔：接取/确认按钮需要快速响应，v7.3 的 500ms 仍偏慢。 */
+    const val SAME_TARGET_RETRY_MS = 250L
     /** v7.0 flow budgets. */
     const val MAX_SCROLL_STEPS = 8
     /** 连续 N 次滚动后帧签名不变即判定列表到底，提前跳过，不再白滚。 */

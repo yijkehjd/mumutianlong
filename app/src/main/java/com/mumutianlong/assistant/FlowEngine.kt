@@ -104,8 +104,9 @@ class FlowEngine {
     private fun nav(b: Bitmap, task: TaskFlows.Task, now: Long): Action {
         // v7.4: 刚点过 BOSS 绿钮/揭榜后处于场景切换，暂停重开面板的点击
         if (now < sceneGuardUntil) return wait("场景切换/传送加载中，暂停点击 ${sceneGuardUntil - now}ms")
-        val daily = WidgetBank.hit("daily_tab", b)
-        val onPage = daily || WidgetBank.ratio(b, 150, 130, 630, 380, 'b', 12) > 0.22
+        // v7.5: 改用活动页专属模板判定；v7.4 的蓝色比例 >0.22 会在游戏主界面误判为活动页，
+        // 导致启动段 ②→①→①→② 来回点击。daily_tab 在特别活动页也会命中，但步骤②会无条件切日常活动。
+        val onPage = WidgetBank.hit("daily_tab", b) || WidgetBank.hit("close_panel", b)
 
         // v7.3: 剧情/NPC 对话框遮挡固定流程时先关 X。实测 v7.2 被主线「前往长白山」
         // 对话挡住后连点 ①(925,70) 5 次、白等 13 秒；关掉遮挡后立即恢复固定流程。
@@ -122,11 +123,25 @@ class FlowEngine {
                 return run(b, task, now)
             }
             return when (navStep) {
-                0 -> { navStep = 1; tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y, "重开面板① 点活动") }
+                0 -> {
+                    // v7.5: 已在活动页时跳过①，避免点活动把已打开的面板关掉
+                    if (onPage) {
+                        navStep = 2
+                        tap(UiCalibration.DAILY_TAB_X, UiCalibration.DAILY_TAB_Y, "重开面板② 点日常活动")
+                    } else {
+                        navStep = 1
+                        tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y, "重开面板① 点活动")
+                    }
+                }
                 1 -> { navStep = 2; tap(UiCalibration.DAILY_TAB_X, UiCalibration.DAILY_TAB_Y, "重开面板② 点日常活动") }
-                2 -> { navStep = 3; tap(400, 423, "重开面板③ 点武林悬赏令参加") }
+                2 -> {
+                    // v7.5: 点③后重置 phaseAt，给面板打开留足 6 秒；
+                    // v7.4 未重置，phaseAt 停在点 BOSS 绿钮时刻，点③后立刻判超时重走①，每轮多 6 次无效点击。
+                    navStep = 3; phaseAt = now
+                    tap(400, 423, "重开面板③ 点武林悬赏令参加")
+                }
                 else -> {
-                    // 过场期间点活动按钮无效；6 秒后面板未出现就重走固定入口
+                    // 6 秒后面板仍未出现才重走固定入口
                     if (now - phaseAt > 6000L) {
                         phaseAt = now; navStep = 1
                         return tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y,
@@ -312,9 +327,9 @@ class FlowEngine {
             // 于是无限点揭榜 24 次、卡死 1 分钟，costConfirm 永远轮不到。
             costConfirm -> {
                 phaseAt = now
-                // v7.4: 点「确定」后游戏立即读条传送，4.5s 内不注入任何点击，
+                // v7.4/v7.5: 点「确定」后游戏立即读条传送，3.5s 内不注入任何点击，
                 // 避免 zhizun 在加载帧上再次命中点 (1067,610) 打断传送（XS73-1）。
-                sceneGuardUntil = now + 4500L
+                sceneGuardUntil = now + 3500L
                 return tap(770, 472, "确认「是否花费100揭取至尊悬赏令」")
             }
             // v7.4: 场景切换冷却窗口（确认框本身不受限，须优先点确定）。
@@ -322,14 +337,14 @@ class FlowEngine {
             claim >= WidgetBank.TH -> {
                 xuanshangRounds++
                 phaseAt = now
-                sceneGuardUntil = now + 2500L
+                sceneGuardUntil = now + 1500L
                 StageJournal.record(task.name, "领奖", "第 $xuanshangRounds 轮领取奖赏 (1067,610)")
                 if (xuanshangRounds >= 5) return tap(1067, 610, "最后一轮「领取奖赏」", finish = true)
                 return tap(1067, 610, "至尊卡点「领取奖赏」")
             }
             zhizun >= WidgetBank.TH -> {
                 phaseAt = now
-                sceneGuardUntil = now + 3500L
+                sceneGuardUntil = now + 2500L
                 StageJournal.record(task.name, "揭榜", "点至尊「100 揭榜」(1067,610)")
                 return tap(1067, 610, "接至尊悬赏令「100 揭榜」")
             }
@@ -339,7 +354,8 @@ class FlowEngine {
                 (WidgetBank.hit("close_npc", b) && claim < WidgetBank.TH &&
                     zhizun < WidgetBank.TH && !costConfirm) -> {
                 phaseAt = now
-                sceneGuardUntil = now + 2000L
+                // v7.5: 点绿钮后进入进图/战斗过场，6s 内不点任何顶部/左侧入口（XS74-1）
+                sceneGuardUntil = now + 6000L
                 needPanel = true; navStep = 0
                 StageJournal.record(task.name, "BOSS对话", "点绿色「[至尊悬赏令]」后需重开面板领奖")
                 return tap(596, 390, "BOSS 对话页点绿色按钮")
