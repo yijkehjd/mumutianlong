@@ -21,7 +21,7 @@ object Diagnostics {
         Engine.diagRoot = 0; Engine.diagCapture = 0
         Engine.diagOcr = 0; Engine.diagInject = 0
         Engine.diagMessage = "正在检测环境…"
-        emit("=== 自动环境诊断开始（v7.2：实机控件模板 + 固定流程 + 滚动提速）===")
+        emit("=== 自动环境诊断开始（v7.3：实机控件模板 + 固定流程 + 自己点按钮 + 点击提速）===")
 
         // 1. Root channel, with automatic fallback
         try {

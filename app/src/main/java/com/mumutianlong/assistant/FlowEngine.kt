@@ -102,6 +102,12 @@ class FlowEngine {
         val daily = WidgetBank.hit("daily_tab", b)
         val onPage = daily || WidgetBank.ratio(b, 150, 130, 630, 380, 'b', 12) > 0.22
 
+        // v7.3: 剧情/NPC 对话框遮挡固定流程时先关 X。实测 v7.2 被主线「前往长白山」
+        // 对话挡住后连点 ①(925,70) 5 次、白等 13 秒；关掉遮挡后立即恢复固定流程。
+        if (WidgetBank.hit("close_npc", b) && !WidgetBank.hit("close_panel", b)) {
+            return tap(1062, 267, "遮挡处理：先关 NPC 对话框 X (1062,267)")
+        }
+
         // Re-opening the 武林悬赏令 panel after a boss fight: fixed entry, then 参加.
         if (needPanel) {
             if (WidgetBank.hit("close_panel", b) &&
@@ -265,6 +271,12 @@ class FlowEngine {
         if (WidgetBank.score("buy_ok", b) >= WidgetBank.TH) return tap(640, 462, "购买确认框：点「确定」")
         if (WidgetBank.score("submit", b) >= WidgetBank.TH) return tap(640, 551, "提交道具框：点「提交」")
         if (WidgetBank.score("complete", b) >= WidgetBank.TH) return tap(974, 510, "拜访环：点「完成任务」领奖")
+        // v7.3: NPC 对话框绿钮兜底。v7.2 实测「领取每日任务/旷世之宝/连通经脉」三个绿钮
+        // 全部没点（宿主帧 green_npc=0.78~0.82 却静默 2~3.5 分钟），而对话框右上角 X
+        // (close_npc) 稳定 ≥0.99；common() 早有同款兜底，这里补齐，自己点 (596,390)。
+        if (WidgetBank.hit("close_npc", b)) {
+            return tap(596, 390, "NPC 对话框：点绿色任务按钮 (596,390)")
+        }
         val need = WidgetBank.needTag(b)
         if (need != null) {
             val x = if (need.first == 0) 735 else 1110
@@ -289,6 +301,13 @@ class FlowEngine {
             WidgetBank.score("close_reward", b) >= WidgetBank.TH
 
         when {
+            // v7.3 修复：确认框必须排第一。v7.2 把 zhizun 放在 costConfirm 前，
+            // 确认框弹出时背景面板的「100揭榜」仍命中（实测 confirm/cancel/zhizun 全 1.00），
+            // 于是无限点揭榜 24 次、卡死 1 分钟，costConfirm 永远轮不到。
+            costConfirm -> {
+                phaseAt = now
+                return tap(770, 472, "确认「是否花费100揭取至尊悬赏令」")
+            }
             claim >= WidgetBank.TH -> {
                 xuanshangRounds++
                 phaseAt = now
@@ -301,11 +320,9 @@ class FlowEngine {
                 StageJournal.record(task.name, "揭榜", "点至尊「100 揭榜」(1067,610)")
                 return tap(1067, 610, "接至尊悬赏令「100 揭榜」")
             }
-            costConfirm -> {
-                phaseAt = now
-                return tap(770, 472, "确认「是否花费100揭取至尊悬赏令」")
-            }
-            green >= WidgetBank.TH_GREEN -> {
+            // v7.3: BOSS 绿钮同样补 close_npc 兜底（宿主帧 green_npc=0.821 时引擎未点，
+            // 由巡检代点后绕过 needPanel 状态机，工具不会重开面板领奖）。
+            green >= WidgetBank.TH_GREEN || WidgetBank.hit("close_npc", b) -> {
                 phaseAt = now
                 needPanel = true; navStep = 0
                 StageJournal.record(task.name, "BOSS对话", "点绿色「[至尊悬赏令]」后需重开面板领奖")

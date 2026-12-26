@@ -104,7 +104,7 @@ class RunnerService : Service() {
         var lastStatus = ""
         var lastSig = 0L
         try {
-            Engine.log("=== 引擎启动（v7.2 · 实机控件模板 + 固定流程 + 滚动提速 + 任务勾选/跳过）===")
+            Engine.log("=== 引擎启动（v7.3 · 实机控件模板 + 固定流程 + 自己点按钮 + 点击提速 + 任务勾选/跳过）===")
             Engine.log("固定流程：① 点活动 → ② 日常活动 → ③ 找卡片 → ④ 没有就长按慢拖滚动 → ⑤ 点参加")
             Engine.log("控件模板 ${WidgetBank.count} 张 + 卡片图标 ${WidgetBank.iconCount} 张（1280×720 实机裁切）；OCR 不在主循环")
             try { Engine.log("操作通道：${RootCommand.ensureChannel()}") }
@@ -183,7 +183,9 @@ class RunnerService : Service() {
                             }
                             if (action.finishTask) {
                                 Engine.taskIndex = idx + 1
-                                Engine.log("任务「${task.name}」完成，进入下一项：" +
+                                // v7.3: 超时保护触发时明确标注「未完成」，别再冒充任务完成。
+                                val tag = if (action.reason.contains("超时")) "超时保护结束（未完成）" else "完成"
+                                Engine.log("任务「${task.name}」$tag，进入下一项：" +
                                     if (idx + 1 < enabled.size) enabled[idx + 1].name else "全部完成")
                                 flow.reset()
                             }
