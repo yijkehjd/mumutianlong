@@ -204,14 +204,15 @@ class FlowEngine {
             return tap(596, 390, "⑦ 点 NPC 绿色进入按钮 (596,390)")
         }
 
-        // 奖励弹窗：副本通关后的收尾；刚进副本早期弹的小奖励只关闭
+        // 奖励弹窗：用户铁律「不要让工具自动点击物品使用」——绝不点 (890,510)「使用」
+        // 只做状态判定，不注入任何点击；残留弹窗由宿主看屏后点 X 关闭
         if (popup) {
             if (inDungeon && now - dungeonAt > TaskFlows.DUNGEON_MIN_MS) {
-                StageJournal.record(task.name, "通关", "出现奖励弹窗，关闭并判定完成")
-                return tap(890, 510, "⑧ 通关奖励弹窗点「使用」收尾", finish = true)
+                StageJournal.record(task.name, "通关", "出现奖励弹窗，判定完成（不点使用）")
+                return finish("出现通关奖励弹窗，判定完成（不点使用）")
             }
             phaseAt = now
-            return tap(890, 510, "关闭早期奖励弹窗")
+            return wait("出现奖励/道具弹窗，按规则不点使用，等待宿主处理")
         }
 
         // 场景内自动活动：画面长期静止即认为结束
@@ -231,8 +232,8 @@ class FlowEngine {
             return tap(640, 345, "10 环转盘：点「点击抽奖」")
         }
         if (lotterySeen && WidgetBank.score("gift_use", b) >= WidgetBank.TH) {
-            StageJournal.record(task.name, "完成", "每日任务礼包使用，全部结束")
-            return tap(890, 510, "每日任务礼包点「使用」", finish = true)
+            StageJournal.record(task.name, "完成", "每日任务礼包出现，全部结束（不点使用）")
+            return finish("每日任务礼包出现，判定完成（不点使用）")
         }
         if (WidgetBank.score("buy_ok", b) >= WidgetBank.TH) return tap(640, 462, "购买确认框：点「确定」")
         if (WidgetBank.score("submit", b) >= WidgetBank.TH) return tap(640, 551, "提交道具框：点「提交」")
@@ -283,7 +284,7 @@ class FlowEngine {
                 StageJournal.record(task.name, "BOSS对话", "点绿色「[至尊悬赏令]」后需重开面板领奖")
                 return tap(596, 390, "BOSS 对话页点绿色按钮")
             }
-            popup -> return tap(890, 510, "关闭奖励弹窗")
+            popup -> return wait("武林悬赏令：出现奖励弹窗，不点使用")
         }
         if (now - joinAt > TaskFlows.MAX_TASK_MS) return finish("武林悬赏令超时保护，结束")
         return wait("武林悬赏令：等待自动寻路/战斗/过场")
