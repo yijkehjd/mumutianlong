@@ -54,7 +54,8 @@ object WidgetBank {
     /** Green NPC dialog buttons change text: verified 0.78~1.00. */
     const val TH_GREEN = 0.70
     /** Card icon templates: correct cross-frame hits >= 0.93, look-alikes <= 0.82. */
-    const val TH_ICON = 0.86
+    /** 实机重排帧上正样本多在 0.78~0.85；0.86 会整屏漏识别（v7.1 白滚 10 次）。 */
+    const val TH_ICON = 0.80
 
     private class Tpl(val v: DoubleArray, val norm: Double)
 
@@ -69,6 +70,7 @@ object WidgetBank {
         "xuanshang" to "武林悬赏令", "yanziwu" to "燕子坞", "piaomiao" to "缥缈峰",
         "fanzei" to "反贼入侵", "laosanhuan" to "老三环", "sijue" to "四绝庄",
         "hero" to "英雄副本", "hero_piaomiao" to "英雄副本",
+        "hero_piaomiao_v2" to "英雄副本",
         "banghui" to "帮会任务", "jianghu" to "江湖历练",
         "fenjin" to "分金定穴", "yuanwang" to "一千零一个愿望",
         "tianque" to "天阙争锋", "tianming" to "天命四绝庄"

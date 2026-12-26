@@ -17,7 +17,11 @@ object TaskFlows {
     /** The same target may be tapped again after this long (recovery taps must retry). */
     const val SAME_TARGET_RETRY_MS = 1500L
     /** v7.0 flow budgets. */
-    const val MAX_SCROLL_STEPS = 10
+    const val MAX_SCROLL_STEPS = 8
+    /** 连续 N 次滚动后帧签名不变即判定列表到底，提前跳过，不再白滚。 */
+    const val SCROLL_BOTTOM_STEPS = 2
+    /** 通关后最短保守时长：不再用任意奖励弹窗判定通关。 */
+    const val DUNGEON_CLEAR_MIN_MS = 90000L
     const val DUNGEON_MIN_MS = 40000L
     const val FIELD_STILL_MS = 9000L
     const val MAX_TASK_MS = 600000L

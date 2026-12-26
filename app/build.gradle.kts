@@ -11,8 +11,8 @@ android {
         applicationId = "com.mumutianlong.assistant"
         minSdk = 26
         targetSdk = 32
-        versionCode = 18
-        versionName = "7.1.1"
+        versionCode = 19
+        versionName = "7.2.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

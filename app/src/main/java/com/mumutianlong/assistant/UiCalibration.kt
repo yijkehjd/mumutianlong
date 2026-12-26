@@ -144,7 +144,8 @@ object UiCalibration {
     const val SCROLL_X = 465
     const val SCROLL_FROM_Y = 480
     const val SCROLL_TO_Y = 170
-    const val SCROLL_DURATION_MS = 2500
+    /** 实测 400~2500ms 均可滚动；取 1000ms 兼顾「长按慢拖」语义与速度（原 2500ms）。 */
+    const val SCROLL_DURATION_MS = 1000
     /** 实测 4 次滚动到底；完成的卡片会重排，v7.0 允许更多滚动并反向回退。 */
     const val MAX_SCROLLS = 4
 

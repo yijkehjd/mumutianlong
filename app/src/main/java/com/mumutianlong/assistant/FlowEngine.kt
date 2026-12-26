@@ -9,8 +9,9 @@ import android.graphics.Bitmap
  *  ① 点顶部「活动」(925,70)
  *  ② 点「日常活动」标签 (225,95)，其余标签永不参与
  *  ③ 图标模板在当前屏找目标卡片
- *  ④ 当前屏没有 -> 长按空白处慢拖上拉 (465,480->465,170, 2500ms)，
- *     反向 (465,170->465,480, 2500ms) 可回退；快速 swipe 无效
+ *  ④ 当前屏没有 -> 长按空白处慢拖上拉 (465,480->465,170)，
+ *     实测 400~2500ms 均有效，v7.2 取 1000ms 提速；快速 swipe 仍无效，
+ *     且不再做反向回退（到底即判定跳过，省掉 3 次无效慢拖）
  *  ⑤ 金色「参加」按钮靠颜色比例动态定位行中心（滚动中间态行位会偏移）
  *  ⑥ 之后按任务类型走各自的流程分支，游戏自动寻路/战斗，工具只在
  *     控件出现的那一帧点击，不盲等固定时长
@@ -35,8 +36,13 @@ class FlowEngine {
     private var mode = Mode.NAV
     private var curTask = ""
     private var scrolls = 0
-    private var scrollDirUp = true
     private var navStep = 0
+    /** 固定流程②已无条件执行过，避免 daily_tab 模板误命中导致跳过该步。 */
+    private var tabFixed = false
+    /** 连续滚动后画面签名不变的次数，用于提前判定列表到底。 */
+    private var bottomStreak = 0
+    private var lastScrollSig = 0L
+    private var curSig = 0L
     private var needPanel = false
     private var joinAt = 0L
     private var phaseAt = 0L
@@ -57,8 +63,10 @@ class FlowEngine {
         mode = Mode.NAV
         curTask = ""
         scrolls = 0
-        scrollDirUp = true
         navStep = 0
+        tabFixed = false
+        bottomStreak = 0
+        lastScrollSig = 0L
         needPanel = false
         joinAt = 0L; phaseAt = 0L
         inDungeon = false; enteredField = false
@@ -81,6 +89,7 @@ class FlowEngine {
             reset(); curTask = task.name
             StageJournal.record(task.name, "开始", "v7.0 固定流程：活动→日常活动→查找→慢拖→参加（${task.kind}）")
         }
+        curSig = sig
         if (sig == lastSig) { if (stableSince == 0L) stableSince = now } else { stableSince = 0L; lastSig = sig }
         return when (mode) {
             Mode.NAV -> nav(b, task, now)
@@ -102,10 +111,8 @@ class FlowEngine {
                 return run(b, task, now)
             }
             return when (navStep) {
-                0 -> if (daily) { navStep = 2; nav(b, task, now) }
-                     else { navStep = 1; tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y, "重开面板① 点活动") }
-                1 -> if (daily) { navStep = 2; nav(b, task, now) }
-                     else tap(UiCalibration.DAILY_TAB_X, UiCalibration.DAILY_TAB_Y, "重开面板② 点日常活动")
+                0 -> { navStep = 1; tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y, "重开面板① 点活动") }
+                1 -> { navStep = 2; tap(UiCalibration.DAILY_TAB_X, UiCalibration.DAILY_TAB_Y, "重开面板② 点日常活动") }
                 2 -> { navStep = 3; tap(400, 423, "重开面板③ 点武林悬赏令参加") }
                 else -> {
                     // 过场期间点活动按钮无效；6 秒后面板未出现就重走固定入口
@@ -119,8 +126,16 @@ class FlowEngine {
             }
         }
 
-        if (!onPage) return tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y, "① 点顶部「活动」进入活动页")
-        if (!daily) return tap(UiCalibration.DAILY_TAB_X, UiCalibration.DAILY_TAB_Y, "② 切到「日常活动」标签")
+        if (!onPage) {
+            tabFixed = false
+            return tap(UiCalibration.OPEN_ACTIVITY_X, UiCalibration.OPEN_ACTIVITY_Y, "① 点顶部「活动」进入活动页")
+        }
+        // ② 无条件执行一次：daily_tab 模板在「特别活动」页也命中 1.00，
+        // v7.1 因此停在错误标签页滚 10 次找不到英雄副本。
+        if (!tabFixed) {
+            tabFixed = true
+            return tap(UiCalibration.DAILY_TAB_X, UiCalibration.DAILY_TAB_Y, "② 切到「日常活动」标签（固定流程，无条件执行）")
+        }
 
         val rows = WidgetBank.joinRows(b)
         val hero = TaskFlows.isHeroName(task.name)
@@ -133,17 +148,20 @@ class FlowEngine {
                      else name == task.name || task.aliases.any { it == name }
             if (ok) { targetRow = r; targetName = name; break }
         }
-        val hitRow = targetRow ?: return if (scrolls < TaskFlows.MAX_SCROLL_STEPS) {
+        // 滚动后画面签名没变 = 已经到底，再滚也是浪费；v7.2 提前跳过。
+        if (lastScrollSig != 0L && curSig == lastScrollSig) bottomStreak++ else bottomStreak = 0
+        val hitRow = targetRow ?: return if (scrolls < TaskFlows.MAX_SCROLL_STEPS &&
+            bottomStreak < TaskFlows.SCROLL_BOTTOM_STEPS) {
             scrolls++
-            scrollDirUp = scrolls <= 7
-            val r = if (scrollDirUp) "③④ 当前屏没有「${task.name}」，长按慢拖上拉（第 $scrolls 次）"
-                    else "④ 到底仍未见目标，反向慢拖回退（第 $scrolls 次）"
+            lastScrollSig = curSig
+            val r = "③④ 当前屏没有「${task.name}」，长按慢拖上拉（第 $scrolls 次，${UiCalibration.SCROLL_DURATION_MS}ms）"
             StageJournal.record(task.name, "滚动", r)
+            // 不再反向慢拖回退：v7.1 后 3 次纯属浪费（约 18s）
             Action("scroll", UiCalibration.SCROLL_X, UiCalibration.SCROLL_FROM_Y, r,
-                scrollUp = scrollDirUp, fast = true)
+                scrollUp = true, fast = true)
         } else {
-            StageJournal.record(task.name, "跳过", "列表内未找到「${task.name}」（可能今日已完成或未开放）")
-            finish("「${task.name}」今日已完成/未开放，滚完列表后跳过")
+            StageJournal.record(task.name, "跳过", "列表内未找到「${task.name}」（可能今日已完成或未开放/已到底）")
+            finish("「${task.name}」今日已完成/未开放或列表到底，跳过")
         }
 
         if (hitRow.done) {
@@ -170,6 +188,8 @@ class FlowEngine {
     /** 老三环/四绝庄/燕子坞/缥缈峰/英雄本/决战少室山/夺宝马贼/反贼入侵 */
     private fun common(b: Bitmap, task: TaskFlows.Task, now: Long): Action {
         val elapsed = now - joinAt
+        // 超时保护必须最优先：v7.1 的 popup 分支提前 return，弹窗长期遮挡时连超时都走不到。
+        if (elapsed > TaskFlows.MAX_TASK_MS) return finish("超时保护，结束「${task.name}」")
         val greens = WidgetBank.score("green_npc", b)
         val closeNpc = WidgetBank.score("close_npc", b)
         val popup = WidgetBank.score("gift_use", b) >= WidgetBank.TH ||
@@ -200,17 +220,24 @@ class FlowEngine {
             }
             inDungeon = true; dungeonAt = now; phaseAt = now
             if (task.kind == TaskFlows.K_FIELD) enteredField = true
-            StageJournal.record(task.name, "NPC对话", "点绿色按钮 (596,390) 绿${"%.2f".format(greens)}")
-            return tap(596, 390, "⑦ 点 NPC 绿色进入按钮 (596,390)")
+            // 英雄本 NPC 页绿色按钮在 (596,450)「缥缈峰英雄本」，
+            // v7.1 固定点 (596,390) 会点到「挑战：缥缈峰」而进错本。
+            val npcY = if (TaskFlows.isHeroName(task.name)) 450 else 390
+            StageJournal.record(task.name, "NPC对话", "点绿色按钮 (596,$npcY) 绿${"%.2f".format(greens)}")
+            return tap(596, npcY, "⑦ 点 NPC 绿色进入按钮 (596,$npcY)")
         }
 
-        // 奖励弹窗：用户铁律「不要让工具自动点击物品使用」——绝不点 (890,510)「使用」
-        // 只做状态判定，不注入任何点击；残留弹窗由宿主看屏后点 X 关闭
+        // 通关判定：v7.1 把副本内任意奖励弹窗 + 40s 就当通关（39s 就切下一个副本）。
+        // v7.2 改为「进副本 ≥90s 且画面签名稳定 ≥4s」，不再依赖弹窗。
+        if (inDungeon && now - dungeonAt > TaskFlows.DUNGEON_CLEAR_MIN_MS &&
+            stableSince > 0L && now - stableSince > 4000L) {
+            StageJournal.record(task.name, "通关", "副本内≥90s 且画面稳定≥4s，判定完成")
+            return finish("副本结算后画面稳定，判定通关")
+        }
+
+        // 奖励/道具弹窗：铁律「不要让工具自动点击物品使用」——绝不注入任何点击。
+        // 也不盲点 X（v7.1 城市画面/过场误命中时盲点 9 次），只等待宿主看屏处理。
         if (popup) {
-            if (inDungeon && now - dungeonAt > TaskFlows.DUNGEON_MIN_MS) {
-                StageJournal.record(task.name, "通关", "出现奖励弹窗，判定完成（不点使用）")
-                return finish("出现通关奖励弹窗，判定完成（不点使用）")
-            }
             phaseAt = now
             return wait("出现奖励/道具弹窗，按规则不点使用，等待宿主处理")
         }
