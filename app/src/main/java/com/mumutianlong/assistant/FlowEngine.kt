@@ -53,6 +53,8 @@ class FlowEngine {
     private var lotterySeen = false
     private var lastSig = 0L
     private var stableSince = 0L
+    /** v7.4: 触发传送/场景切换的点击之后，禁止注入点击的冷却截止时刻（ms）。 */
+    private var sceneGuardUntil = 0L
 
     val stateLabel: String get() = when (mode) {
         Mode.NAV -> "固定流程" + (if (needPanel) "/重开面板" else "") + "(step$navStep,滚动$scrolls)"
@@ -74,6 +76,7 @@ class FlowEngine {
         xuanshangRounds = 0
         lotterySeen = false
         lastSig = 0L; stableSince = 0L
+        sceneGuardUntil = 0L
     }
 
     private fun tap(x: Int, y: Int, why: String, finish: Boolean = false, fast: Boolean = true) =
@@ -99,6 +102,8 @@ class FlowEngine {
 
     // ─────────────────────────── 固定流程 ①~⑤ ───────────────────────────
     private fun nav(b: Bitmap, task: TaskFlows.Task, now: Long): Action {
+        // v7.4: 刚点过 BOSS 绿钮/揭榜后处于场景切换，暂停重开面板的点击
+        if (now < sceneGuardUntil) return wait("场景切换/传送加载中，暂停点击 ${sceneGuardUntil - now}ms")
         val daily = WidgetBank.hit("daily_tab", b)
         val onPage = daily || WidgetBank.ratio(b, 150, 130, 630, 380, 'b', 12) > 0.22
 
@@ -307,17 +312,24 @@ class FlowEngine {
             // 于是无限点揭榜 24 次、卡死 1 分钟，costConfirm 永远轮不到。
             costConfirm -> {
                 phaseAt = now
+                // v7.4: 点「确定」后游戏立即读条传送，4.5s 内不注入任何点击，
+                // 避免 zhizun 在加载帧上再次命中点 (1067,610) 打断传送（XS73-1）。
+                sceneGuardUntil = now + 4500L
                 return tap(770, 472, "确认「是否花费100揭取至尊悬赏令」")
             }
+            // v7.4: 场景切换冷却窗口（确认框本身不受限，须优先点确定）。
+            now < sceneGuardUntil -> return wait("武林悬赏令：场景切换/传送加载中，暂停点击 ${sceneGuardUntil - now}ms")
             claim >= WidgetBank.TH -> {
                 xuanshangRounds++
                 phaseAt = now
+                sceneGuardUntil = now + 2500L
                 StageJournal.record(task.name, "领奖", "第 $xuanshangRounds 轮领取奖赏 (1067,610)")
                 if (xuanshangRounds >= 5) return tap(1067, 610, "最后一轮「领取奖赏」", finish = true)
                 return tap(1067, 610, "至尊卡点「领取奖赏」")
             }
             zhizun >= WidgetBank.TH -> {
                 phaseAt = now
+                sceneGuardUntil = now + 3500L
                 StageJournal.record(task.name, "揭榜", "点至尊「100 揭榜」(1067,610)")
                 return tap(1067, 610, "接至尊悬赏令「100 揭榜」")
             }
@@ -327,6 +339,7 @@ class FlowEngine {
                 (WidgetBank.hit("close_npc", b) && claim < WidgetBank.TH &&
                     zhizun < WidgetBank.TH && !costConfirm) -> {
                 phaseAt = now
+                sceneGuardUntil = now + 2000L
                 needPanel = true; navStep = 0
                 StageJournal.record(task.name, "BOSS对话", "点绿色「[至尊悬赏令]」后需重开面板领奖")
                 return tap(596, 390, "BOSS 对话页点绿色按钮")
