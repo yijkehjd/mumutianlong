@@ -274,10 +274,11 @@ class FlowEngine {
         // v7.3: NPC 对话框绿钮兜底。v7.2 实测「领取每日任务/旷世之宝/连通经脉」三个绿钮
         // 全部没点（宿主帧 green_npc=0.78~0.82 却静默 2~3.5 分钟），而对话框右上角 X
         // (close_npc) 稳定 ≥0.99；common() 早有同款兜底，这里补齐，自己点 (596,390)。
-        if (WidgetBank.hit("close_npc", b)) {
+        val need = WidgetBank.needTag(b)
+        // 商店「需要」角标优先购买；只有不是商店面板时才用对话框兜底点绿钮。
+        if (need == null && WidgetBank.hit("close_npc", b)) {
             return tap(596, 390, "NPC 对话框：点绿色任务按钮 (596,390)")
         }
-        val need = WidgetBank.needTag(b)
         if (need != null) {
             val x = if (need.first == 0) 735 else 1110
             val y = UiCalibration.SHOP_ROW_Y[need.second]
@@ -322,7 +323,9 @@ class FlowEngine {
             }
             // v7.3: BOSS 绿钮同样补 close_npc 兜底（宿主帧 green_npc=0.821 时引擎未点，
             // 由巡检代点后绕过 needPanel 状态机，工具不会重开面板领奖）。
-            green >= WidgetBank.TH_GREEN || WidgetBank.hit("close_npc", b) -> {
+            green >= WidgetBank.TH_GREEN ||
+                (WidgetBank.hit("close_npc", b) && claim < WidgetBank.TH &&
+                    zhizun < WidgetBank.TH && !costConfirm) -> {
                 phaseAt = now
                 needPanel = true; navStep = 0
                 StageJournal.record(task.name, "BOSS对话", "点绿色「[至尊悬赏令]」后需重开面板领奖")
